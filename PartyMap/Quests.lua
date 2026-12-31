@@ -128,10 +128,17 @@ function Quests.GetDungeon()
     return kind == "party" and type(name) == "string" and name ~= "" and simple(name) or nil
 end
 
+-- The name of the zone on a map, in the same form. Nil for a continent or the whole world.
+function Quests.GetZone(map)
+    local info = map and ns.Try(C_Map.GetMapInfo, map)
+    local name = info and info.mapType == Enum.UIMapType.Zone and plain(info.name)
+    return type(name) == "string" and name ~= "" and simple(name) or nil
+end
+
 -- One name can hold the other, as in "Scarlet Monastery" and "Scarlet Monastery - Library".
-function Quests.IsIn(quest, dungeon)
+function Quests.IsIn(quest, place)
     local header = simple(quest.header)
-    return header ~= nil and header ~= "" and (header:find(dungeon, 1, true) or dungeon:find(header, 1, true)) ~= nil
+    return header ~= nil and header ~= "" and (header:find(place, 1, true) or place:find(header, 1, true)) ~= nil
 end
 
 ---------------------------------------------------------------------------

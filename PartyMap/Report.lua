@@ -119,6 +119,11 @@ local function build(map)
             add(("%d %s %s"):format(id, quest.ready and "ready" or "active", table.concat(parts, " ")))
         end
     end)
+    section("share zone quests, map " .. text(map), function()
+        for id, quest in pairs(active) do
+            add(("%d %s, listed under %s"):format(id, ns.Panel.Explain(id, quest, map), text(quest.header)))
+        end
+    end)
     -- What the game returns for one zone, unfiltered.
     section("game quest data for map " .. text(map), function()
         if not map then

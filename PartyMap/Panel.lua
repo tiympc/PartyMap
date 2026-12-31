@@ -102,9 +102,12 @@ local function someoneLacks(questId)
     return false
 end
 
+-- Returns whether a quest can be shared, and if not, why. The report shows the reason.
 local function canShare(questId)
     local pushable = ns.Try(C_QuestLog.IsPushableQuest, questId)
-    return not ns.IsSecret(pushable) and pushable == true and someoneLacks(questId)
+    if ns.IsSecret(pushable) or pushable ~= true then return false, "not shareable in the game" end
+    if not someoneLacks(questId) then return false, "everyone has it" end
+    return true
 end
 
 local function isOnMap(quest, map)
@@ -114,15 +117,28 @@ local function isOnMap(quest, map)
     return false
 end
 
+-- A quest belongs to the viewed zone if it has a place there or is listed under the zone in the quest log.
+-- The log also covers quests without a position and quests that are handed in somewhere else.
+local function isHere(quest, map, zone, dungeon)
+    if dungeon then return Quests.IsIn(quest, dungeon) end
+    return isOnMap(quest, map) or zone ~= nil and Quests.IsIn(quest, zone)
+end
+
+-- Why the zone button does or does not share a quest, for the report.
+function Panel.Explain(questId, quest, map)
+    if not isHere(quest, map, Quests.GetZone(map), Quests.GetDungeon()) then return "not in this zone" end
+    local ok, reason = canShare(questId)
+    return ok and "can be shared" or reason
+end
+
 -- Returns the quests to share and whether they are a dungeon's.
 local function zoneQuests()
     local list, me = {}, Sync.members[1]
     if not me or not me.active or not IsInGroup() or IsInRaid() then return list, false end
     local dungeon, map = Quests.GetDungeon(), WorldMapFrame:GetMapID()
+    local zone = Quests.GetZone(map)
     for id, quest in pairs(me.active) do
-        local here
-        if dungeon then here = Quests.IsIn(quest, dungeon) else here = isOnMap(quest, map) end
-        if here and canShare(id) then list[#list + 1] = id end
+        if isHere(quest, map, zone, dungeon) and canShare(id) then list[#list + 1] = id end
     end
     table.sort(list)
     return list, dungeon ~= nil

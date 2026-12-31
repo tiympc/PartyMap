@@ -105,7 +105,7 @@ function wow.NewClient(options)
     -- World 947 holds continent 1414, which holds zones 1 (its left half) and 2 (its right half).
     local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 } }
     env.C_Map = {
-        GetMapInfo = function(id) return maps[id] and { mapID = id, parentMapID = maps[id][1], mapType = maps[id][2] } end,
+        GetMapInfo = function(id) return maps[id] and { mapID = id, name = ({ "Westfall", "Duskwood", [1414] = "Kalimdor", [947] = "Azeroth" })[id], parentMapID = maps[id][1], mapType = maps[id][2] } end,
         GetBestMapForUnit = function() return client.map end,
         GetFallbackWorldMapID = function() return 947 end,
         GetMapChildrenInfo = function(id, kind, deep)

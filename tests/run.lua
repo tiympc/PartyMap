@@ -397,6 +397,24 @@ test("the zone button keeps its space at the bottom of the box", function()
     a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(zone.shown, false, "folded"); eq(panel.h, 24)
 end)
 
+test("quests listed under the zone are shared without a position on its map", function()
+    local a, b, plain, zone = zoneParty()
+    a.log = { { isHeader = true, title = "Westfall", questID = 0 }, Quest(100, false, { 3, 8 }), Quest(600, false, { 0, 1 }), Quest(601, false, { 0, 1 }), Quest(102, false, { 1, 5 }),
+        { isHeader = true, title = "Duskwood", questID = 0 }, Quest(103, false, { 0, 1 }), Quest(602, false, { 0, 1 }) }
+    a.unshareable[601] = true
+    wow.SetParty(a, b, plain); wow.Run(6)
+    -- 100 and 103 have a place in zone 1, 102 and 600 are only listed under it, 601 cannot be shared, 602 is elsewhere.
+    eq(zone.text, "Share zone quests (4)")
+    zone.scripts.OnClick(zone); wow.Run(21); eq(#a.pushed, 4)
+    a.map = 1414; a.ns.Refresh(); eq(zone.shown, false, "a continent is not a zone"); a.map = 1
+    a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
+    local report = a.env.PartyMapDB.report
+    for _, line in ipairs({ "600 can be shared, listed under Westfall", "601 not shareable in the game", "602 not in this zone, listed under Duskwood" }) do
+        assert(report:find(line, 1, true), line .. " not in\n" .. report)
+    end
+    wow.SetParty(a, b); wow.Run(3); a.env.SlashCmdList.PARTYMAP("report"); assert(a.env.PartyMapDB.report:find("100 everyone has it", 1, true))
+end)
+
 test("inside a dungeon the button shares that dungeon's quests", function()
     local a, b, plain, zone = zoneParty()
     -- Without a dungeon map the world map is shown and the dungeon's quests have no position.

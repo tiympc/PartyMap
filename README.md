@@ -4,28 +4,15 @@
 
 ### [Download PartyMap 0.1.1](https://github.com/tiympc/PartyMap/releases/download/v0.1.1/PartyMap-0.1.1.zip)
 
-See your party's quests at a glance.
+Stop asking your party which quests they're on or checking your quest log to see which quests you share.
 
-No more asking party members what quests they're on or checking your quest log one quest at a time.
+* See your party members' quests and objective progress directly on your world map.
+* Get your party members on PartyMap using the Share Addon button so you can track their quests and progress.
+* Bonus: Share all eligible quests in a zone/dungeon with your entire party in one click, even if they don't have PartyMap.
 
-PartyMap displays your party's quests directly on your world map. Each party member has their own color and a simple checkbox. Tick it to show their quests. Turn it off anytime.
+Just install the addon and open your map.
 
-* **Diamonds:** Quest objectives.
-* **Larger diamonds:** Quests you share.
-* **Question marks:** Quests ready to turn in.
-
-Hover to compare progress. Click to view quest details.
-
-**Share zone/dungeon quests:** One click shares your quests in that zone or dungeon with your party, even if they don't have PartyMap.
-
-## Designed to be simple.
-
-No setup, complicated menus, accounts or external servers. Just install, join a party, open your map and tick who you want to see.
-
-## Requirements
-
-* WoW Forever 1.60.1.
-* PartyMap installed by each participating player.
+Requires: WoW Forever 1.60.1 and PartyMap installed by each player whose quests you want to see.
 
 To report an issue, type `/partymap report`.
 

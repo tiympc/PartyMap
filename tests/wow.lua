@@ -20,7 +20,7 @@ Widget.__index = Widget
 local function newWidget(kind, parent)
     return setmetatable({ kind = kind, parent = parent, shown = true, scripts = {}, points = {}, children = {}, lines = {} }, Widget)
 end
-for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseClickEnabled", "SetMouseMotionEnabled",
+for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
     "SetHighlightTexture", "SetAlpha", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
     "SetFocus", "HighlightText" }) do
@@ -43,6 +43,8 @@ function Widget:ClearAllPoints() self.points = {} end
 function Widget:SetScript(name, fn) self.scripts[name] = fn end
 function Widget:RegisterEvent(event) self.client.events[event] = self end
 function Widget:Show() self.shown = true end
+function Widget:SetMouseClickEnabled(v) self.clicks = v end
+function Widget:SetPassThroughButtons(...) assert(not self.client.combat, "blocked in combat"); self.passes = { ... } end
 function Widget:Hide() self.shown = false end
 function Widget:SetShown(v) self.shown = v and true or false end
 function Widget:IsShown() return self.shown end
@@ -119,6 +121,10 @@ function wow.NewClient(options)
             return 0, 0, 0, 0
         end,
     }
+    env.InCombatLockdown = function() return client.combat or false end
+    env.IsModifiedClick = function(what) return what == "CHATLINK" and client.shift or false end
+    env.SetItemRef = function(target, link) client.opened, client.link = target, link end
+    env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end }
     env.C_CVar = { GetCVar = function() return "1" end }
     env.BackdropTemplateMixin = {}
     client.frames = {}
@@ -141,7 +147,27 @@ function wow.NewClient(options)
     local canvas = newWidget("Canvas")
     canvas:SetSize(1002, 668)
     client.canvas, client.map, client.scale = canvas, options.map or 1, 1
+    function canvas:GetLeft() return 0 end
+    function canvas:GetTop() return 0 end
+    function canvas:GetEffectiveScale() return client.scale * 0.5 end
     env.WorldMapFrame = newWidget("WorldMapFrame")
+    -- A marker drawn by the game or Questie, at a position on the open map. Its own scale is 0.5.
+    client.gamePins = {}
+    function client:Marker(x, y, size, fields)
+        local m = newWidget("Marker")
+        m.x, m.y = x, y
+        function m:GetCenter() return self.x * 1002 * client.scale, -self.y * 668 * client.scale end
+        function m:GetWidth() return size end
+        function m:GetEffectiveScale() return 0.5 end
+        function m:IsVisible() return self.shown end
+        for key, value in pairs(fields) do m[key] = value end
+        return m
+    end
+    env.WorldMapFrame.EnumeratePinsByTemplate = function(_, template)
+        assert(template == "QuestPinTemplate")
+        local i = 0
+        return function() i = i + 1; return client.gamePins[i] end
+    end
     env.WorldMapFrame.GetCanvas = function() return canvas end
     env.WorldMapFrame.GetCanvasContainer = function() return canvas end
     env.WorldMapFrame.GetMapID = function() return client.map end
@@ -210,6 +236,7 @@ function wow.NewClient(options)
     -- Runs the map's OnUpdate as if the world map were open.
     function client:OpenMap(frames)
         for _ = 1, frames or 50 do
+            wow.now = wow.now + 0.02
             for _, frame in ipairs(self.frames) do
                 if frame.parent == canvas and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, 0.02) end
             end
@@ -223,6 +250,9 @@ function wow.NewClient(options)
     function client:Member(name)
         for _, member in ipairs(self.ns.Sync.members) do if member.name == name then return member end end
     end
+    -- Where a marker is on screen, in pixels.
+    function client:At(pin) return pin.points[1][4], -pin.points[1][5] end
+    function client:Click(pin, button) pin.scripts.OnMouseUp(pin, button or "LeftButton") end
     function client:Tooltip(pin)
         pin.scripts.OnEnter(pin)
         env.GameTooltip:Show()

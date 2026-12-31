@@ -264,14 +264,19 @@ test("quests in one place share a marker and show every member", function()
     pins = a:OpenMap(); eq(#pins, 1); eq(pins[1].dotCount, 0)
 end)
 
-test("the local checkbox marks your own quests, also outside a party", function()
+test("the panel lists only other players and never draws the local player", function()
     local a = client("Alex", { Quest(100, false, { 3, 8 }) }, { [103] = true })
-    wow.Run(5); eq(#a:OpenMap(), 0)
-    local row
-    for _, frame in ipairs(a.frames) do if frame.member and frame.member.isSelf then row = frame end end
-    eq(row.check.shown, false); row.scripts.OnClick(row); eq(row.check.shown, true)
-    local pins = a:OpenMap(); eq(kinds(pins).objective, 2); eq(kinds(pins).available, 1); eq(pins[1].entries[1].member.color.name, "Yellow")
-    eq(wow.total, 0, "messages while alone")
+    local function rows()
+        local n = 0
+        for _, frame in ipairs(a.frames) do if frame.member and frame.shown then n = n + 1; eq(frame.member.isSelf, false) end end
+        return n
+    end
+    wow.Run(5); eq(rows(), 0); eq(a.env.PartyMapPanel.alone.shown, true); eq(wow.total, 0, "messages while alone")
+    a.env.PartyMapDB.shown.Alex = true -- ticked in 0.2.0
+    eq(#a:OpenMap(), 0)
+    local b = client("Bo"); wow.SetParty(a, b); wow.Run(5)
+    eq(rows(), 1); eq(a.env.PartyMapPanel.alone.shown, false); eq(#a:OpenMap(), 0)
+    assert(b:Member("Alex").active[100] and b:Member("Alex").available[103], "own quests are still shared")
 end)
 
 test("markers appear on their own zone and on the continent, not on other zones", function()
@@ -279,8 +284,8 @@ test("markers appear on their own zone and on the continent, not on other zones"
     local a = wow.clients[2]
     a.ns.SetShown(a:Member("Alex"), true)
     eq(#a:OpenMap(), 0)
-    a.map = 2; local pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), 501 + 5)
-    a.map = 1414; pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), math.floor(1002 * 0.75) + 5)
+    a.map = 2; local pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), 501)
+    a.map = 1414; pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), math.floor(1002 * 0.75))
     assert(b.ns.version)
 end)
 
@@ -345,12 +350,135 @@ test("status command runs", function()
     eq(a.ns.lastError, nil); eq(#a.errors, 0)
 end)
 
+-- Alex and Bo, both with the given logs and offers, and Bo ticked on Alex's map.
+local function shared(mine, theirs, offersA, offersB, options)
+    local a, b = client("Alex", mine, offersA, options), client("Bo", theirs, offersB)
+    wow.SetParty(a, b); wow.Run(8)
+    a.ns.SetShown(a:Member("Bo"), true)
+    return a, b
+end
+local function split(pins)
+    local badges, markers = {}, {}
+    for _, pin in ipairs(pins) do table.insert(pin.isBadge and badges or markers, pin) end
+    return badges, markers
+end
+
+test("a shared quest adds a dot to the game's own marker", function()
+    local a = shared({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap())
+    eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 1); eq(badges[1].icon.shown, false)
+    local x, y = a:At(badges[1])
+    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10, "the dot covers the marker: " .. x .. " " .. y)
+    local text = a:Tooltip(badges[1])
+    assert(text:find("You | In progress", 1, true) and text:find("2/8", 1, true) and text:find("Bo | In progress", 1, true) and text:find("5/8", 1, true), text)
+    a.ns.SetShown(a:Member("Bo"), false); eq(#a:OpenMap(), 0, "toggle")
+end)
+
+test("a shared quest without an existing marker still gets its own", function()
+    local a = shared({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    local badges, markers = split(a:OpenMap()); eq(#badges, 0); eq(#markers, 1)
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) } -- it appears later, while the map is open
+    wow.now = wow.now + 1
+    badges, markers = split(a:OpenMap()); eq(#badges, 1); eq(#markers, 0)
+    a.gamePins[1].shown = false; wow.now = wow.now + 1
+    badges, markers = split(a:OpenMap()); eq(#badges, 0); eq(#markers, 1)
+end)
+
+test("different states of one quest keep separate markers", function()
+    local a = shared({ Quest(103, false, { 2, 8 }) }, { Quest(103, true, { 8, 8 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap()); eq(#badges, 0); eq(#markers, 1); eq(kinds(markers).complete, 1)
+end)
+
+test("an objective only the other player still needs keeps its marker", function()
+    local a = shared({ Quest(103, false, { 8, 8 }, { 0, 1 }) }, { Quest(103, false, { 3, 8 }, { 1, 1 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap()); eq(#badges, 0); eq(#markers, 1)
+end)
+
+test("one place of a shared quest merges, the other keeps its marker", function()
+    local a, b = shared({ Quest(103, false, { 2, 8 }) }, { Quest(100, false, { 5, 8 }) })
+    a.log[1] = Quest(100, false, { 1, 8 }); wow.Run(5)
+    a.ns.Sync.members[1].active[100].points = { { map = 1, x = 0.4, y = 0.4 } }
+    a.gamePins = { a:Marker(0.4, 0.4, 20, { questID = 100 }) }
+    a.ns.Map.dirty = true
+    local badges, markers = split(a:OpenMap()); eq(#badges, 1); eq(#markers, 1); assert(b)
+end)
+
+test("Questie's icons count as existing markers and are left alone", function()
+    local a = shared({}, {}, { [103] = true }, { [103] = true, [100] = true }, { withQuestie = { [103] = true } })
+    local icon = a:Marker(0.2, 0.2, 16, { data = { Id = 103, Type = "available" } })
+    local party = a:Marker(0.5, 0.5, 16, { data = { Id = 100, Type = "monster", ObjectiveData = { IsPartyObjective = true } } })
+    local mini = a:Marker(0.2, 0.2, 16, { miniMapIcon = true, data = { Id = 103, Type = "available" } })
+    a.env.QIcon1, a.env.QIcon2, a.env.QIcon3 = icon, party, mini
+    a.modules.QuestieMap = { questIdFrames = { [103] = { QIcon1 = "QIcon1", QIcon3 = "QIcon3" }, [100] = { "QIcon2" } }, manualFrames = { any = { [1] = {} } } }
+    local before = {}
+    for key, value in pairs(icon) do before[key] = value end
+    local badges, markers = split(a:OpenMap())
+    eq(#badges, 1); eq(#markers, 1); eq(a.ns.Map.stats.existing, 2)
+    for key, value in pairs(icon) do eq(before[key], value, "Questie icon field " .. key) end
+    eq(#icon.points, 0); eq(icon.shown, true); eq(a.ns.lastError, nil)
+end)
+
+test("no marker covers another at any zoom level", function()
+    local mine, theirs = {}, {}
+    for i = 1, 25 do
+        wow.places[2000 + i] = { name = "Q" .. i, target = "x", start = { 1, 0.5 + i % 5 * 0.012, 0.5 + i / 5 * 0.012 } }
+        theirs[2000 + i] = true
+    end
+    local a = shared(mine, {}, {}, theirs)
+    a.gamePins = { a:Marker(0.5, 0.5, 24, { questID = 5 }), a:Marker(0.52, 0.52, 24, {}), a:Marker(0.55, 0.51, 24, {}) }
+    for _, scale in ipairs({ 0.6, 1, 1.7, 3 }) do
+        a.scale = scale
+        local pins, quests, boxes = a:OpenMap(), {}, {}
+        for _, m in ipairs(a.gamePins) do boxes[#boxes + 1] = { m.x * 1002 * scale, m.y * 668 * scale, 12 } end
+        for _, pin in ipairs(pins) do
+            local x, y = a:At(pin); boxes[#boxes + 1] = { x, y, 9 }
+            for _, entry in ipairs(pin.entries) do quests[entry.questId] = true end
+        end
+        eq(count(quests), 25, "quests at scale " .. scale)
+        for i = 1, #boxes do for j = i + 1, #boxes do
+            local p, q = boxes[i], boxes[j]
+            if j > 3 then assert(math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2) >= p[3] + q[3], "overlap at scale " .. scale) end
+        end end
+    end
+end)
+
+test("clicking shows the quest and changes nothing", function()
+    local a = shared({ Quest(102, false, { 1, 8 }) }, { Quest(100, true, { 8, 8 }), Quest(101, true, { 1, 1 }) })
+    local pin = a:OpenMap()[1]
+    eq(pin.clickable, true); eq(pin.passes[1], "RightButton")
+    a:Click(pin, "RightButton"); eq(a.opened, nil)
+    a:Click(pin); eq(a.opened, "quest:100:0"); eq(a.link, "|cffffff00|Hquest:100:0|h[Wolves]|h|r")
+    a.ns.Map.dirty = true; a:OpenMap()
+    a:Click(pin); eq(a.opened, "quest:101:0"); a:Click(pin); eq(a.opened, "quest:100:0")
+    assert(a:Tooltip(pin):find("again for the next quest", 1, true))
+    a.opened, a.shift = nil, true
+    a:Click(pin); eq(a.opened, nil); assert(a.inserted:find("Hquest:", 1, true))
+    eq(#a.log, 1); eq(a.log[1].questID, 102)
+end)
+
+test("markers made in combat become clickable afterwards", function()
+    local a = shared({}, { Quest(103, false, { 1, 8 }) })
+    a.combat = true
+    local pin = a:OpenMap()[1]
+    eq(pin.clickable, nil); eq(pin.clicks, false); assert(not a:Tooltip(pin):find("Click", 1, true))
+    a.combat = false; a:Fire("PLAYER_REGEN_ENABLED"); eq(pin.clickable, true); eq(pin.clicks, true)
+end)
+
+test("a Questie that changed inside never hides markers", function()
+    local a = shared({}, { Quest(103, false, { 1, 8 }) }, {}, {}, { withQuestie = {} })
+    a.modules.QuestieMap = { questIdFrames = 5 }
+    eq(#a:OpenMap(), 1); eq(#a.errors, 0)
+end)
+
 test("report covers versions, party and game quest data, without names", function()
     local a = pair(); a.offers[103] = true; wow.Run(20)
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.2.0", "Blue: synced, shown true, 2 active, 1 available", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.3.0", "Blue: synced, shown true, 2 active, 1 available", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "available: 1, of which from the game: 1", "GetAvailableQuestLines: 1 results", "questID=103", "x=0.200", "GetForceVisibleQuests: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

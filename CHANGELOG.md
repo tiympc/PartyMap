@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.3.0
+
+- Markers no longer cover each other, Questie's icons or the game's own quest markers.
+- A quest you share with a party member now adds a small colored dot to your own marker instead of a second marker. Hover over it to compare progress.
+- Click a marker for the quest's details, or Shift-click while typing to link it in chat.
+- The panel lists only other players. PartyMap no longer draws your own quests.
+
+## 0.2.0
+
+- Questie is no longer required. PartyMap reads quests and their positions from the game.
+- Everyone has to update: 0.2.0 cannot share quests with 0.1.x.
+
+## 0.1.1
+
+- `/partymap report` collects details you can copy when reporting a problem.
+
+## 0.1.0
+
+- First version: party members' available quests, objectives and turn-ins on the world map.

@@ -115,7 +115,8 @@ local function build(map)
     end)
     section("map", function()
         local stats = ns.Map.stats
-        add(("draws %d, slowest %.1f ms, markers %d"):format(stats.draws, stats.slowest, stats.pins))
+        add(("draws %d, slowest %.1f ms, markers %d: %d on shared quests, %d moved aside; other markers here %d"):format(
+            stats.draws, stats.slowest, stats.pins, stats.shared, stats.moved, stats.existing))
         local reads = ns.Quests.stats
         add(("position reads %d of %d zones, slowest %.1f ms"):format(reads.scans, reads.zones, reads.slowest))
     end)

@@ -1,4 +1,6 @@
--- Draws the ticked players' quests on the world map.
+-- Draws the ticked party members' quests on the world map. The local player's own quests already have
+-- markers, from the game or Questie. A quest both players share only adds a colored dot to that marker,
+-- and every other marker moves aside rather than cover one.
 --
 -- The markers live on PartyMap's own frame. They are not map pins and not Questie icons, so neither
 -- Blizzard's map code nor Questie ever handles them.
@@ -10,7 +12,13 @@ local Quests, Sync = ns.Quests, ns.Sync
 
 local MAX_PINS = 500
 local MERGE_DISTANCE = 12       -- screen pixels within which markers become one
-local OFFSET = 5                -- keeps the game's own quest marker visible underneath
+local SAME_PLACE = 0.02         -- part of a map within which two players' positions are the same place
+local NEAR_MARKER = 26          -- screen pixels within which an existing marker stands for the same place
+local ANCHOR_CHECK = 0.5        -- seconds between checks for moved or new existing markers
+local MAX_RADIUS = 14           -- the game's pin frames are larger than what they show
+local SLOW_DRAW = 5             -- milliseconds after which drawing takes breaks, as during a zoom
+local DOT = 8
+local BADGE_LEVEL = 2100        -- dots are small and must stay visible between Questie's icons
 local FRAME_LEVEL = 2012        -- above the map, below Questie's icons (2016 and up)
 local MAX_TOOLTIP_QUESTS = 8
 local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
@@ -56,10 +64,18 @@ local function showTooltip(pin)
             break
         end
         if i > 1 then GameTooltip:AddLine(" ") end
+        -- On a shared quest, the player's own progress comes first for comparison.
+        local me = Sync.members[1]
+        local mine = me.active and me.active[quest.id]
+        if mine then
+            table.insert(quest.lines, 1, { member = me, name = "You", kind = mine.ready and "complete" or "objective" })
+        elseif me.available and me.available[quest.id] then
+            table.insert(quest.lines, 1, { member = me, name = "You", kind = "available" })
+        end
         GameTooltip:AddLine(Quests.GetName(quest.id), 1, 0.82, 0)
         for _, entry in ipairs(quest.lines) do
             local color = entry.member.color
-            GameTooltip:AddDoubleLine(entry.member.name, KINDS[entry.kind].text,
+            GameTooltip:AddDoubleLine(entry.name or entry.member.name, KINDS[entry.kind].text,
                 color[1], color[2], color[3], 1, 1, 1)
             local active = entry.kind == "objective" and entry.member.active and entry.member.active[quest.id]
             for index, objective in ipairs(active and active.objectives or {}) do
@@ -69,8 +85,62 @@ local function showTooltip(pin)
             end
         end
     end
+    if pin.clickable then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(#quests > 1 and "Click for details, again for the next quest" or "Click for details", 0.6, 0.6, 0.6)
+    end
     GameTooltip:Show()
 end
+
+---------------------------------------------------------------------------
+-- Clicks. They only show information and never touch the player's quests or the map. In particular they do
+-- not open the quest log: on Forever that taints the map, and the game then blocks its own pins in combat.
+---------------------------------------------------------------------------
+
+local function insertLink(link)
+    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+    return insert and insert(link)
+end
+
+local function onClick(pin, button)
+    if button ~= "LeftButton" or not pin.entries then return end
+    local ids, seen = {}, {}
+    for _, entry in ipairs(pin.entries) do
+        if not seen[entry.questId] then
+            seen[entry.questId] = true
+            ids[#ids + 1] = entry.questId
+        end
+    end
+    -- Several quests in one place take turns.
+    local index = 1
+    for i, id in ipairs(ids) do
+        if id == pin.lastQuest then index = i % #ids + 1 end
+    end
+    local id = ids[index]
+    -- Forever's quest links have level 0 and work for quests the player does not have.
+    local target = ("quest:%d:0"):format(id)
+    local link = ("|cffffff00|H%s|h[%s]|h|r"):format(target, Quests.GetName(id))
+    if IsModifiedClick("CHATLINK") then
+        insertLink(link) -- does nothing unless the player is typing a message
+        return
+    end
+    pin.lastQuest = id
+    SetItemRef(target, link, "LeftButton", DEFAULT_CHAT_FRAME)
+end
+
+-- Right clicks must keep zooming the map out. The game allows this setting only outside combat, so a marker
+-- first made during combat can be hovered at once and clicked after the fight.
+local function enableClicks(pin)
+    if pin.clickable or InCombatLockdown() then return end
+    -- Without it a marker would swallow the right click, so then it stays hover only.
+    if not pcall(pin.SetPassThroughButtons, pin, "RightButton") then return end
+    pin:SetMouseClickEnabled(true)
+    pin.clickable = true
+end
+
+ns.On("PLAYER_REGEN_ENABLED", function()
+    for _, pin in ipairs(pins) do enableClicks(pin) end
+end)
 
 ---------------------------------------------------------------------------
 -- Pins
@@ -78,8 +148,6 @@ end
 
 local function createPin()
     local pin = CreateFrame("Frame", nil, layer)
-    pin:SetFrameLevel(FRAME_LEVEL)
-    pin:SetFixedFrameLevel(true)
     pin.border = pin:CreateTexture(nil, "BACKGROUND")
     pin.border:SetTexture(CIRCLE)
     pin.border:SetVertexColor(0, 0, 0, 0.9)
@@ -95,28 +163,37 @@ local function createPin()
     pin.dots = {}
     pin:SetScript("OnEnter", ns.Guard(showTooltip))
     pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    -- Hover only. Clicks and drags must keep reaching the map.
+    pin:SetScript("OnMouseUp", ns.Guard(onClick))
     pin:EnableMouse(true)
     pin:SetMouseClickEnabled(false)
     pin:SetMouseMotionEnabled(true)
+    enableClicks(pin)
     return pin
 end
 
 local function setDot(pin, index, color)
     local dot = pin.dots[index]
     if not dot then
-        dot = pin:CreateTexture(nil, "OVERLAY")
+        dot = pin:CreateTexture(nil, "OVERLAY", nil, 1)
         dot:SetTexture(CIRCLE)
-        dot:SetSize(6, 6)
+        dot:SetSize(DOT - 2, DOT - 2)
+        dot.border = pin:CreateTexture(nil, "OVERLAY", nil, 0)
+        dot.border:SetTexture(CIRCLE)
+        dot.border:SetVertexColor(0, 0, 0, 1)
+        dot.border:SetSize(DOT, DOT)
+        dot.border:SetPoint("CENTER", dot)
         pin.dots[index] = dot
     end
     dot:ClearAllPoints()
-    dot:SetPoint("TOP", pin, "BOTTOM", (index - (pin.dotCount + 1) / 2) * 6, 0)
+    local x = (index - (pin.dotCount + 1) / 2) * DOT
+    if pin.isBadge then dot:SetPoint("CENTER", x, 0) else dot:SetPoint("TOP", pin, "BOTTOM", x, 0) end
+    dot.border:Show()
     dot:SetVertexColor(color[1], color[2], color[3], 1)
     dot:Show()
 end
 
-local function showPin(cluster, scale)
+-- A badge is only the row of dots, right below an existing marker for the same quest.
+local function showPin(cluster, scale, isBadge)
     usedPins = usedPins + 1
     local pin = pins[usedPins]
     if not pin then
@@ -126,11 +203,14 @@ local function showPin(cluster, scale)
     local first = cluster.entries[1]
     local kind, color = KINDS[first.kind], first.member.color
     local isObjective = first.kind == "objective"
-    pin.entries = cluster.entries
-    pin:SetSize(kind.size, kind.size)
+    if pin.entries ~= cluster.entries then pin.lastQuest = pin.key == cluster.key and pin.lastQuest or nil end
+    pin.entries, pin.key, pin.isBadge = cluster.entries, cluster.key, isBadge
+    pin:SetFixedFrameLevel(false)
+    pin:SetFrameLevel(isBadge and BADGE_LEVEL or FRAME_LEVEL)
+    pin:SetFixedFrameLevel(true)
     pin:SetScale(1 / scale) -- the same size on screen at every zoom level
     pin:ClearAllPoints()
-    pin:SetPoint("CENTER", layer, "TOPLEFT", cluster.x + OFFSET, -cluster.y + OFFSET)
+    pin:SetPoint("CENTER", layer, "TOPLEFT", cluster.x, -cluster.y)
 
     -- ! and ? take the player's color. An objective is a disc of that color.
     if isObjective then
@@ -139,9 +219,9 @@ local function showPin(cluster, scale)
         pin.icon:SetTexture(kind.icon)
         pin.icon:SetVertexColor(color[1], color[2], color[3], 1)
     end
-    pin.icon:SetShown(not isObjective)
-    pin.disc:SetShown(isObjective)
-    pin.border:SetShown(isObjective)
+    pin.icon:SetShown(not isObjective and not isBadge)
+    pin.disc:SetShown(isObjective and not isBadge)
+    pin.border:SetShown(isObjective and not isBadge)
 
     -- With several players in one place, a row of dots shows whose quests they are.
     local members, seen = {}, {}
@@ -151,9 +231,13 @@ local function showPin(cluster, scale)
             members[#members + 1] = entry.member
         end
     end
-    pin.dotCount = #members > 1 and #members or 0
+    pin.dotCount = (isBadge or #members > 1) and #members or 0
+    if isBadge then pin:SetSize(#members * DOT + 2, DOT + 2) else pin:SetSize(kind.size, kind.size) end
     for i = 1, pin.dotCount do setDot(pin, i, members[i].color) end
-    for i = pin.dotCount + 1, #pin.dots do pin.dots[i]:Hide() end
+    for i = pin.dotCount + 1, #pin.dots do
+        pin.dots[i]:Hide()
+        pin.dots[i].border:Hide()
+    end
     pin:Show()
 end
 
@@ -164,7 +248,7 @@ end
 -- Calls visit(member, kind, questId, point) for everything that should be on the map.
 local function eachMarker(visit)
     for _, member in ipairs(Sync.members) do
-        if member.online and ns.IsShown(member) then
+        if not member.isSelf and member.online and ns.IsShown(member) then
             for id, quest in pairs(member.active or {}) do
                 for _, point in ipairs(quest.points) do
                     visit(member, quest.ready and "complete" or "objective", id, point)
@@ -203,7 +287,7 @@ local function collect(mapId, width, height)
         local x, y = project(point, mapId)
         if x then
             entries[#entries + 1] = { x = x * width, y = y * height, member = member, kind = kind,
-                questId = questId, order = KINDS[kind].order }
+                questId = questId, point = point, order = KINDS[kind].order }
         end
     end)
     table.sort(entries, function(a, b)
@@ -233,7 +317,7 @@ local function cluster(entries)
         if target then
             target.entries[#target.entries + 1] = entry
         elseif #clusters < MAX_PINS then
-            target = { x = entry.x, y = entry.y, entries = { entry } }
+            target = { x = entry.x, y = entry.y, entries = { entry }, key = entry.kind .. entry.questId .. ":" .. #clusters }
             clusters[#clusters + 1] = target
             local cell = column * 100000 + row
             grid[cell] = grid[cell] or {}
@@ -243,15 +327,203 @@ local function cluster(entries)
     return clusters
 end
 
-Map.stats = { draws = 0, slowest = 0, pins = 0 }
+---------------------------------------------------------------------------
+-- Existing markers: Questie's icons and the game's own quest pins. PartyMap only looks at them.
+---------------------------------------------------------------------------
+
+-- Returns the center and radius in screen pixels from the map's top left corner.
+local function measure(frame, canvas, scale)
+    local x, y = frame:GetCenter()
+    local size, own = frame:GetWidth(), frame:GetEffectiveScale()
+    local left, top, base = canvas:GetLeft(), canvas:GetTop(), canvas:GetEffectiveScale()
+    if ns.IsSecret(x) or ns.IsSecret(size) or ns.IsSecret(own) or ns.IsSecret(left) or not x or not left then return nil end
+    local pixel = base / scale
+    return (x * own - left * base) / pixel, (top * base - y * own) / pixel, math.min(size * own / pixel / 2, MAX_RADIUS)
+end
+
+local function findAnchors()
+    local anchors, checksum = {}, 0
+    local canvas = WorldMapFrame:GetCanvas()
+    local width, height = lastWidth * lastScale, lastHeight * lastScale
+    local function add(frame, questId, kind)
+        local x, y, radius = measure(frame, canvas, lastScale)
+        if not x or x < 0 or y < 0 or x > width or y > height then return end
+        anchors[#anchors + 1] = { x = x, y = y, radius = radius, questId = questId, kind = kind }
+        checksum = checksum + math.floor(x) * 7 + math.floor(y) * 13 + (questId or 0) * (kind and KINDS[kind].order or 5)
+    end
+
+    local questie = ns.questieReady and ns.Module("QuestieMap")
+    local function addIcon(name)
+        local frame = type(name) == "string" and _G[name] or name
+        local data = type(frame) == "table" and frame.data
+        if not data or frame.miniMapIcon or not frame:IsVisible() then return end
+        local kind = (data.Type == "available" or data.Type == "complete") and data.Type or "objective"
+        local forParty = data.ObjectiveData and data.ObjectiveData.IsPartyObjective
+        local isQuest = data.Type ~= "manual" and not forParty
+        add(frame, isQuest and data.Id or nil, isQuest and kind or nil)
+    end
+    for _, names in pairs(questie and questie.questIdFrames or {}) do
+        for _, name in pairs(names) do addIcon(name) end
+    end
+    for _, group in pairs(questie and questie.manualFrames or {}) do
+        for _, names in pairs(group) do
+            for _, name in pairs(names) do addIcon(name) end
+        end
+    end
+
+    if WorldMapFrame.EnumeratePinsByTemplate then
+        local active = Sync.members[1] and Sync.members[1].active or {}
+        for pin in WorldMapFrame:EnumeratePinsByTemplate("QuestPinTemplate") do
+            local id = pin.GetQuestID and pin:GetQuestID() or pin.questID
+            if pin:IsVisible() and not ns.IsSecret(id) then
+                local quest = id and active[id]
+                add(pin, quest and id, quest and (quest.ready and "complete" or "objective") or nil)
+            end
+        end
+    end
+    return anchors, #anchors .. ":" .. checksum
+end
+
+-- An addon update may change how these markers work. Then PartyMap's markers still appear, unadjusted.
+local function getAnchors()
+    local anchors, checksum = ns.Try(findAnchors)
+    return anchors or {}, checksum or ""
+end
+
+---------------------------------------------------------------------------
+-- Shared quests
+---------------------------------------------------------------------------
+
+-- True if the local player is at the same step: everything the member still needs, they need too.
+local function sameStep(entry, me)
+    if entry.kind == "available" then return me.available and me.available[entry.questId] and true or false end
+    local mine, theirs = me.active and me.active[entry.questId], entry.member.active[entry.questId]
+    if not mine or mine.ready ~= theirs.ready then return false end
+    if theirs.ready then return true end
+    for i, objective in ipairs(theirs.objectives) do
+        if not objective.done and (not mine.objectives[i] or mine.objectives[i].done) then return false end
+    end
+    return true
+end
+
+local function samePlace(entry, me)
+    local points = entry.kind == "available" and { me.available[entry.questId] } or me.active[entry.questId].points
+    for _, point in ipairs(points) do
+        if point.map == entry.point.map and math.abs(point.x - entry.point.x) < SAME_PLACE
+            and math.abs(point.y - entry.point.y) < SAME_PLACE then return true end
+    end
+    return false
+end
+
+-- Splits off the entries that an existing marker already represents, and moves them onto that marker.
+local function splitShared(entries, anchors)
+    local me, byQuest = Sync.members[1], {}
+    for _, anchor in ipairs(anchors) do
+        if anchor.questId then
+            local key = anchor.kind .. anchor.questId
+            byQuest[key] = byQuest[key] or {}
+            table.insert(byQuest[key], anchor)
+        end
+    end
+    local separate, shared = {}, {}
+    for _, entry in ipairs(entries) do
+        local nearest, distance
+        for _, anchor in ipairs(byQuest[entry.kind .. entry.questId] or {}) do
+            local d = (anchor.x - entry.x) ^ 2 + (anchor.y - entry.y) ^ 2
+            if not distance or d < distance then nearest, distance = anchor, d end
+        end
+        if nearest and sameStep(entry, me) and (distance <= NEAR_MARKER ^ 2 or samePlace(entry, me)) then
+            entry.x, entry.y, entry.radius = nearest.x, nearest.y, nearest.radius
+            shared[#shared + 1] = entry
+        else
+            separate[#separate + 1] = entry
+        end
+    end
+    return separate, shared
+end
+
+---------------------------------------------------------------------------
+-- Free space
+---------------------------------------------------------------------------
+
+local CELL = 40
+local RINGS, DIRECTIONS = { 14, 20, 27, 35, 44, 54 }, 12
+
+local function newSpace(anchors, width, height)
+    local grid, space = {}, {}
+    function space.Add(x, y, radius)
+        local cell = math.floor(x / CELL) * 100000 + math.floor(y / CELL)
+        grid[cell] = grid[cell] or {}
+        table.insert(grid[cell], { x = x, y = y, radius = radius })
+    end
+    -- The gap to the nearest marker. Negative means they overlap. Stops early once it is no better than floor.
+    local function gap(x, y, radius, floor)
+        local column, row, smallest = math.floor(x / CELL), math.floor(y / CELL), CELL
+        for c = column - 1, column + 1 do
+            for r = row - 1, row + 1 do
+                for _, other in ipairs(grid[c * 100000 + r] or {}) do
+                    local distance = math.sqrt((x - other.x) ^ 2 + (y - other.y) ^ 2) - radius - other.radius
+                    if distance < smallest then
+                        smallest = distance
+                        if floor and smallest <= floor then return smallest end
+                    end
+                end
+            end
+        end
+        return smallest
+    end
+    -- The nearest free place, or the least crowded one if everything nearby is taken.
+    function space.Find(x, y, radius)
+        local best = gap(x, y, radius)
+        if best >= 0 then return x, y end
+        local bestX, bestY = x, y
+        for _, ring in ipairs(RINGS) do
+            for direction = 0, DIRECTIONS - 1 do
+                local angle = (direction - 1) * 2 * math.pi / DIRECTIONS
+                local tryX, tryY = x + ring * math.cos(angle), y + ring * math.sin(angle)
+                if tryX >= radius and tryY >= radius and tryX <= width - radius and tryY <= height - radius then
+                    local free = gap(tryX, tryY, radius, best)
+                    if free > best then best, bestX, bestY = free, tryX, tryY end
+                    if best >= 0 then return bestX, bestY end
+                end
+            end
+        end
+        return bestX, bestY
+    end
+    for _, anchor in ipairs(anchors) do space.Add(anchor.x, anchor.y, anchor.radius) end
+    return space
+end
+
+Map.stats = { draws = 0, slowest = 0, pins = 0, shared = 0, moved = 0, existing = 0 }
+local lastChecksum, nextCheck, nextDraw = "", 0, 0
 
 function Map.Draw()
     local started = debugprofilestop()
     Map.dirty = false
     local previous = usedPins
     usedPins = 0
-    if lastMap then
-        for _, item in ipairs(cluster(collect(lastMap, lastWidth * lastScale, lastHeight * lastScale))) do
+    local stats = Map.stats
+    stats.shared, stats.moved, stats.existing = 0, 0, 0
+    local width, height = (lastWidth or 0) * (lastScale or 1), (lastHeight or 0) * (lastScale or 1)
+    local entries = lastMap and collect(lastMap, width, height) or {}
+    if entries[1] then
+        local anchors, separate, shared
+        anchors, lastChecksum = getAnchors()
+        separate, shared = splitShared(entries, anchors)
+        stats.existing = #anchors
+        local space = newSpace(anchors, width, height)
+        for _, item in ipairs(cluster(shared)) do
+            item.y = item.y + item.entries[1].radius + DOT / 2
+            space.Add(item.x, item.y, DOT / 2)
+            showPin(item, lastScale, true)
+            stats.shared = stats.shared + 1
+        end
+        for _, item in ipairs(cluster(separate)) do
+            local radius = KINDS[item.entries[1].kind].size / 2 + 2
+            local x, y = space.Find(item.x, item.y, radius)
+            if x ~= item.x or y ~= item.y then stats.moved = stats.moved + 1 end
+            item.x, item.y = x, y
+            space.Add(x, y, radius)
             showPin(item, lastScale)
         end
     end
@@ -264,9 +536,10 @@ function Map.Draw()
     for i = 1, usedPins do
         if GameTooltip:IsOwned(pins[i]) then showTooltip(pins[i]) end
     end
-    local stats = Map.stats
     stats.draws, stats.pins = stats.draws + 1, usedPins
-    stats.slowest = math.max(stats.slowest, debugprofilestop() - started)
+    local cost = debugprofilestop() - started
+    stats.slowest = math.max(stats.slowest, cost)
+    nextDraw = GetTime() + (cost > SLOW_DRAW and cost * 10 / 1000 or 0) -- at most a tenth of the time
 end
 
 -- Runs only while the world map is open.
@@ -280,7 +553,13 @@ local function onUpdate()
         lastMap, lastScale, lastWidth, lastHeight = map, scale, width, height
         Map.dirty = true
     end
-    if Map.dirty then Map.Draw() end
+    -- Questie adds its icons over several frames, and the game can move its pins at any time.
+    if not Map.dirty and usedPins > 0 and GetTime() >= nextCheck then
+        nextCheck = GetTime() + ANCHOR_CHECK
+        local _, checksum = getAnchors()
+        Map.dirty = checksum ~= lastChecksum
+    end
+    if Map.dirty and GetTime() >= nextDraw then Map.Draw() end
 end
 
 function Map.Create()

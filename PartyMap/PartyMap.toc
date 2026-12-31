@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: PartyMap
-## Notes: See your party's quests on the world map.
+## Notes: See your party's quests.
 ## Author: PartyMap contributors
-## Version: 0.2.0
+## Version: 0.3.0
 ## Category: Quests
 ## OptionalDeps: Questie
 ## SavedVariables: PartyMapDB

@@ -19,13 +19,9 @@ local function onEnter(row)
     local member = row.member
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(member.name, member.color[1], member.color[2], member.color[3])
-    if member.isSelf then
-        GameTooltip:AddLine("Also marks your own quests in your color. The game's own markers stay as they are.", 1, 1, 1, true)
-    else
-        GameTooltip:AddLine(Sync.StatusText(member), 1, 1, 1)
-        if Sync.GetStatus(member) == "missing" then
-            GameTooltip:AddLine("They need PartyMap for their quests to appear.", 0.7, 0.7, 0.7, true)
-        end
+    GameTooltip:AddLine(Sync.StatusText(member), 1, 1, 1)
+    if Sync.GetStatus(member) == "missing" then
+        GameTooltip:AddLine("They need PartyMap for their quests to appear.", 0.7, 0.7, 0.7, true)
     end
     GameTooltip:Show()
 end
@@ -62,9 +58,10 @@ local SUFFIX = { offline = "offline", missing = "no PartyMap", waiting = "waitin
 function Panel.Update()
     if not frame then return end
     local collapsed = PartyMapDB.collapsed
-    local count = collapsed and 0 or #Sync.members
+    local others = math.max(0, #Sync.members - 1) -- the first member is the local player
+    local count = collapsed and 0 or others
     for i = 1, count do
-        local row, member = rows[i], Sync.members[i]
+        local row, member = rows[i], Sync.members[i + 1]
         if not row then
             row = createRow(i)
             rows[i] = row
@@ -79,7 +76,9 @@ function Panel.Update()
     end
     for i = count + 1, #rows do rows[i]:Hide() end
     frame.arrow:SetText(collapsed and "+" or "-")
-    frame:SetHeight(HEADER + count * ROW + (collapsed and 0 or 5))
+    local alone = not collapsed and others == 0
+    frame.alone:SetShown(alone)
+    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (collapsed and 0 or 5))
 end
 
 function Panel.Create()
@@ -112,6 +111,9 @@ function Panel.Create()
         Panel.Update()
     end)
 
+    frame.alone = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    frame.alone:SetPoint("TOPLEFT", 8, -HEADER - 3)
+    frame.alone:SetText("Join a party to begin")
     frame:SetScript("OnShow", Panel.Update)
     Panel.Update()
 end

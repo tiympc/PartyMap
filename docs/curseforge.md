@@ -22,7 +22,7 @@ Stop asking your party which quests they're on or checking your quest log to see
 * Get your party members on PartyMap using the Share Addon button so you can track their quests and progress.
 * Bonus: Share all eligible quests in a zone/dungeon with your entire party in one click, even if they don't have PartyMap.
 
-Just install the addon and open your map.
+Just install the addon, open your map and tick the party members whose quests you want to see.
 
 Requires: WoW Forever 1.60.1 and PartyMap installed by each player whose quests you want to see.
 

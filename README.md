@@ -2,7 +2,7 @@
 
 **Open your map. Quest together.**
 
-### [Download PartyMap 0.1.1](https://github.com/tiympc/PartyMap/releases/download/v0.1.1/PartyMap-0.1.1.zip)
+### [Download PartyMap 0.1.2](https://github.com/tiympc/PartyMap/releases/download/v0.1.2/PartyMap-0.1.2.zip)
 
 Stop asking your party which quests they're on or checking your quest log to see which quests you share.
 
@@ -20,12 +20,12 @@ To report an issue, type `/partymap report`.
 
 Every party member who wants to share quests needs PartyMap. Installing the same version is best.
 
-1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.1/PartyMap-0.1.1.zip) and unzip it.
+1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.2/PartyMap-0.1.2.zip) and unzip it.
 2. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 
-   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.1/PartyMap/…`.
+   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.2/PartyMap/…`.
 3. Restart the game. On the character screen, open **AddOns** and check that PartyMap is enabled.
 
 To update, close the game, delete the old `PartyMap` folder and install the new one the same way. Your choices are kept.
@@ -70,6 +70,8 @@ The tests run on `texlua` (part of TeX Live) or plain Lua 5.2 or later.
 texlua tests/run.lua
 tools/package.sh
 ```
+
+`tools/package.sh` runs the tests first and builds nothing if one fails. The tests compare every call PartyMap makes with the game's own documentation, kept in `tests/game_api.lua`. After a game update, or when PartyMap starts to use another game function, make that file again with `tools/game_api.lua`. The tests also play random games with a full party. If one of those fails, it names its number, and `PARTYMAP_SEED=<number> texlua tests/run.lua` plays it again. Passing tests do not replace a look at the real game.
 
 ## License
 

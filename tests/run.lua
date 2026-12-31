@@ -7,7 +7,9 @@ local passed, failures = 0, 0
 
 local function test(name, fn)
     wow.Reset()
+    wow.strict.problems = {}
     local ok, err = xpcall(fn, debug.traceback)
+    if wow.strict.problems[1] then ok, err = false, "The game would not accept this: " .. table.concat(wow.strict.problems, "\n  ") end
     for _, c in ipairs(ok and not name:find("^errors") and wow.clients or {}) do
         if c.errors[1] then ok, err = false, "Lua error in " .. c.name .. ": " .. tostring(c.errors[1]) end
     end
@@ -668,7 +670,7 @@ test("Questie's icons are left alone, and its available quests only take up spac
     local available = a:Marker(0.8, 0.8, 16, { data = { Id = 101, Type = "available" } }) -- where Bo turns in 101
     local party = a:Marker(0.5, 0.5, 16, { data = { Id = 100, Type = "monster", ObjectiveData = { IsPartyObjective = true } } })
     local mini = a:Marker(0.6, 0.1, 16, { miniMapIcon = true, data = { Id = 103, Type = "monster" } })
-    a.env.QIcon1, a.env.QIcon2, a.env.QIcon3, a.env.QIcon4 = own, available, party, mini
+    for i, icon in ipairs({ own, available, party, mini }) do rawset(a.env, "QIcon" .. i, icon) end
     a.modules.QuestieMap = { questIdFrames = { [103] = { "QIcon1", "QIcon4" }, [101] = { "QIcon2" }, [100] = { "QIcon3" } }, manualFrames = { any = { [1] = {} } } }
     local before = {}
     for _, icon in ipairs({ own, available }) do before[icon] = {}; for key, value in pairs(icon) do before[icon][key] = value end end
@@ -801,6 +803,8 @@ test("errors reach both the game and the report", function()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     assert(#a.errors >= 3); assert(a.env.PartyMapDB.report:find("%dx .-boom"))
 end)
+
+assert(loadfile(dir .. "/regression.lua"))(wow, test, eq, client, count)
 
 print(("%d passed, %d failed"):format(passed, failures))
 os.exit(failures == 0 and 0 or 1)

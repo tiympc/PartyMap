@@ -1,5 +1,6 @@
 -- A small stand-in for the WoW Forever client. Each client runs the addon in its own environment.
--- It checks logic only. It cannot show that the real client accepts these calls or how they look.
+-- tests/strict.lua makes it reject whatever the game's documentation does not allow. It cannot show how
+-- things look, or how the real client behaves beyond that documentation.
 local wow = { now = 1000, clients = {}, wire = {} }
 
 local start, finish = { 1, 0.2, 0.2 }, { 1, 0.8, 0.8 }
@@ -16,14 +17,29 @@ wow.places = {
 }
 
 local root = arg[0]:match("^(.*)/tests/[^/]*$") or "."
+local strict = dofile(root .. "/tests/strict.lua")(root)
+local source = dofile(root .. "/tests/source.lua")
+wow.strict, wow.source, wow.root = strict, source, root
 
 ---------------------------------------------------------------------------
--- Widgets: unknown methods are errors, so typos and missing APIs surface.
+-- Widgets: a method that this kind of widget does not have is an error.
 ---------------------------------------------------------------------------
 local Widget = {}
-Widget.__index = Widget
-local function newWidget(kind, parent)
-    return setmetatable({ kind = kind, parent = parent, shown = true, scripts = {}, points = {}, children = {}, lines = {} }, Widget)
+local Checked = { __index = function(self, name)
+    local fn = Widget[name]
+    if not fn then
+        -- The game's own map pins have methods from its Lua code, which PartyMap looks for before it uses them.
+        if type(name) == "string" and name:find("^[SGEICH]%l+%u") and not strict.api.methods[name] then
+            error(strict.Problem("a %s has no %s", self.kind, name), 0)
+        end
+        return nil -- a field of the addon's own
+    end
+    local method = strict.WidgetMethod(self, name, fn)
+    rawset(self, name, method)
+    return method
+end }
+local function newWidget(kind, parent, template)
+    return setmetatable({ kind = kind, parent = parent, template = template, shown = true, scripts = {}, points = {}, children = {}, lines = {} }, Checked)
 end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
@@ -31,9 +47,9 @@ for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled"
     "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject", "SetDisabledFontObject" }) do
     Widget[name] = function() end
 end
-function Widget:CreateTexture() local w = newWidget("Texture", self); return w end
-Widget.CreateFontString = Widget.CreateTexture
-function Widget:SetTexture(t) self.texture = t end
+function Widget:CreateTexture() return newWidget("Texture", self) end
+function Widget:CreateFontString() return newWidget("FontString", self) end
+function Widget:SetTexture(t) self.texture = t; return true end
 function Widget:SetDesaturated(v) self.desaturated = v end
 function Widget:SetVertexColor(...) self.color = { ... } end
 function Widget:SetText(t) self.text = t end
@@ -46,7 +62,7 @@ function Widget:SetPoint(...) self.points[#self.points + 1] = { ... } end
 function Widget:SetAllPoints() end
 function Widget:ClearAllPoints() self.points = {} end
 function Widget:SetScript(name, fn) self.scripts[name] = fn end
-function Widget:RegisterEvent(event) self.client.events[event] = self end
+function Widget:RegisterEvent(event) strict.CheckRegister(event); self.client.events[event] = self; return true end
 function Widget:SetEnabled(v) self.disabled = not v end
 function Widget:Show() self.shown = true end
 function Widget:SetMouseClickEnabled(v) self.clicks = v end
@@ -58,14 +74,14 @@ function Widget:IsShown() return self.shown end
 ---------------------------------------------------------------------------
 -- Clients
 ---------------------------------------------------------------------------
-local SECRET = setmetatable({}, { __tostring = function() error("secret value was read") end })
+local SECRET = strict.SECRET
 wow.SECRET = SECRET
 
 -- options: name, fullName, sender, questie (table of globals), log, offers (quests the game says can be picked up)
 function wow.NewClient(options)
     local client = { options = options, name = options.name, events = {}, tickers = {}, prints = {},
         log = options.log or {}, offers = options.offers or {}, online = true, sentAt = {}, allowance = 10, allowanceAt = wow.now, errors = {} }
-    local env = setmetatable({}, { __index = _G })
+    local env = {}
     client.env = env
     env._G = env
 
@@ -80,8 +96,8 @@ function wow.NewClient(options)
     env.UnitExists = function(token) return unit(token) ~= nil end
     env.UnitName = function(token) local u = unit(token); if client.secret then return SECRET end; return u and u.name end
     env.GetUnitName = function(token) local u = unit(token); if client.secret then return SECRET end; return u and (u.options.fullName or u.name) end
-    env.UnitGUID = function(token) local u = unit(token); return u and "Player-1-" .. u.name end
-    env.UnitIsConnected = function(token) local u = unit(token); return u and u.online end
+    env.UnitGUID = function(token) local u = unit(token); if client.secret then return SECRET end; return u and "Player-1-" .. u.name end
+    env.UnitIsConnected = function(token) local u = unit(token); return u ~= nil and u.online end
     env.IsInGroup = function(category) return party() ~= nil and category == nil end
     env.IsInRaid = function() return party() ~= nil and wow.raid == true end
     env.LE_PARTY_CATEGORY_INSTANCE = 2
@@ -91,7 +107,7 @@ function wow.NewClient(options)
     env.GetServerTime = function() return math.floor(1798000000 + wow.now) end
     env.debugprofilestop = function() return os.clock() * 1000 end
     env.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
-    env.unpack, env.UIParent = table.unpack, newWidget("UIParent")
+    env.unpack, env.UIParent = table.unpack, newWidget("Frame")
     env.debugstack = function() return "stack" end
     env.geterrorhandler = function() return function(err) client.errors[#client.errors + 1] = err end end
     env.GetLocale = function() return "enUS" end
@@ -130,11 +146,11 @@ function wow.NewClient(options)
     env.C_CVar = { GetCVar = function() return "1" end }
     env.BackdropTemplateMixin = {}
     client.frames = {}
-    env.CreateFrame = function(kind, name, parent)
-        local w = newWidget(kind, parent)
+    env.CreateFrame = function(kind, name, parent, template)
+        local w = newWidget(kind, parent, template)
         w.client = client
         client.frames[#client.frames + 1] = w
-        if name then env[name] = w end
+        if name then assert(name:find("^PartyMap")); rawset(env, name, w) end
         return w
     end
     local tip = newWidget("GameTooltip")
@@ -150,17 +166,17 @@ function wow.NewClient(options)
     tip.SetText = tip.AddLine
     function tip:AddDoubleLine(a, b) self.lines[#self.lines + 1] = a .. " | " .. b end
 
-    local canvas = newWidget("Canvas")
+    local canvas = newWidget("Frame")
     canvas:SetSize(1002, 668)
     client.canvas, client.map, client.scale = canvas, options.map or 1, 1
     function canvas:GetLeft() return 0 end
     function canvas:GetTop() return 0 end
     function canvas:GetEffectiveScale() return client.scale * 0.5 end
-    env.WorldMapFrame = newWidget("WorldMapFrame")
+    env.WorldMapFrame = newWidget("Frame")
     -- A marker drawn by the game or Questie, at a position on the open map. Its own scale is 0.5.
     client.gamePins = {}
     function client:Marker(x, y, size, fields)
-        local m = newWidget("Marker")
+        local m = newWidget("Frame")
         m.x, m.y = x, y
         function m:GetCenter() return self.x * 1002 * client.scale, -self.y * 668 * client.scale end
         function m:GetWidth() return size end
@@ -245,8 +261,10 @@ function wow.NewClient(options)
         end,
     }
     for key, value in pairs(options.questie or {}) do env[key] = value end
+    strict.Seal(env)
 
     function client:Fire(event, ...)
+        strict.CheckEvent(event, ...)
         local frame = self.events[event]
         if frame then frame.scripts.OnEvent(frame, event, ...) end
     end
@@ -254,10 +272,7 @@ function wow.NewClient(options)
         self.events, self.tickers = {}, {}
         local ns = {}
         self.ns = ns
-        for line in io.lines(root .. "/PartyMap/PartyMap.toc") do
-            local file = line:match("^(%w+%.lua)%s*$")
-            if file then assert(loadfile(root .. "/PartyMap/" .. file, "t", env))("PartyMap", ns) end
-        end
+        for _, file in ipairs(source.Files(root)) do assert(loadfile(root .. "/PartyMap/" .. file, "t", env))("PartyMap", ns) end
         self:Fire("ADDON_LOADED", "PartyMap")
         self:Fire("PLAYER_LOGIN")
         self:Fire("PLAYER_ENTERING_WORLD")

@@ -16,6 +16,8 @@ PartyMap displays your party's quests directly on your world map. Each party mem
 
 Hover to compare progress. Click to view quest details.
 
+**Share zone/dungeon quests:** One click shares your quests in that zone or dungeon with your party, even if they don't have PartyMap.
+
 ## Designed to be simple.
 
 No setup, complicated menus, accounts or external servers. Just install, join a party, open your map and tick who you want to see.

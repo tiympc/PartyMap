@@ -5,7 +5,7 @@ ns.Panel = Panel
 
 local Sync = ns.Sync
 
-local WIDTH, ROW, HEADER = 150, 18, 20
+local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- BOTTOM is the space under the last row
 local frame, rows = nil, {}
 
 local function onClick(row)
@@ -99,7 +99,7 @@ function Panel.Update()
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
     frame.share:SetShown(someoneNeedsInvite())
-    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (collapsed and 0 or 5))
+    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (collapsed and 0 or BOTTOM))
 end
 
 function Panel.Create()

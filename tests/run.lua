@@ -317,7 +317,10 @@ test("Share sits in the title bar and never changes the box's size", function()
     local panel = a.env.PartyMapPanel
     local share, height = panel.share, panel.h
     eq(share.parent, panel.arrow.parent, "in the title bar"); eq(share.points[1][1], "RIGHT")
-    assert(share.h <= share.parent.h); assert(-share.points[1][2] >= 16, "it covers the arrow")
+    assert((share.parent.h - share.h) / 2 >= 4, "space around the button, also when folded")
+    local last = row(a, "Plain")
+    assert(height - (-last.points[1][3] + last.h) >= 10, "space under the last player")
+    assert(-share.points[1][2] >= 16, "it covers the arrow")
     share.scripts.OnClick(share); eq(a.env.PartyMapDB.collapsed, nil, "a click must not fold the box")
     a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(share.shown, true, "folded")
     a.env.PartyMapDB.collapsed = nil; a.ns.Refresh()

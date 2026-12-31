@@ -26,18 +26,6 @@ local function onEnter(row)
     GameTooltip:Show()
 end
 
-local INVITE = "/p Install PartyMap on CurseForge so we can see each other's quests on the world map."
-
--- Opens the chat input with an invitation in it. The player edits, sends or dismisses it; nothing is sent from here.
-function Panel.Share()
-    -- During some fights the game refuses chat that an addon started, so the message could not be sent.
-    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
-        ns.Print("The game is limiting chat right now. Try again after the fight.")
-        return
-    end
-    ChatFrameUtil.OpenChat(INVITE)
-end
-
 local function createRow(index)
     local row = CreateFrame("Button", nil, frame)
     row:SetSize(WIDTH - 12, ROW)
@@ -55,27 +43,37 @@ local function createRow(index)
     row.color:SetPoint("LEFT", row.box, "RIGHT", 2, 0)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", row.color, "RIGHT", 5, 0)
+    row.name:SetPoint("RIGHT")
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row:SetScript("OnClick", ns.Guard(onClick))
     row:SetScript("OnEnter", ns.Guard(onEnter))
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    row.share = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-    row.share:SetSize(42, 16)
-    row.share:SetPoint("RIGHT")
-    row.share:SetNormalFontObject("GameFontNormalSmall")
-    row.share:SetHighlightFontObject("GameFontHighlightSmall")
-    row.share:SetText("Share")
-    row.share:SetIgnoreParentAlpha(true) -- the row is dimmed, but the button can be used
-    row.share:SetScript("OnClick", ns.Guard(Panel.Share))
-    row.share:SetScript("OnEnter", ns.Guard(function() onEnter(row) end))
-    row.share:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return row
 end
 
--- A member without PartyMap has the Share button in place of a suffix.
-local SUFFIX = { offline = "offline", waiting = "waiting", incompatible = "version" }
+local INVITE = "/p Install PartyMap on CurseForge so we can see each other's quests on the world map."
+
+-- Opens the chat input with an invitation in it. The player edits, sends or dismisses it; nothing is sent from here.
+function Panel.Share()
+    -- During some fights the game refuses chat that an addon started, so the message could not be sent.
+    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+        ns.Print("The game is limiting chat right now. Try again after the fight.")
+        return
+    end
+    ChatFrameUtil.OpenChat(INVITE)
+end
+
+-- True from the moment someone joins until their PartyMap answers, so there is no wait to invite them.
+local function someoneNeedsInvite()
+    for _, member in ipairs(Sync.members) do
+        if not member.isSelf and member.online and not member.heardAt then return true end
+    end
+    return false
+end
+
+local SUFFIX = { offline = "offline", missing = "no PartyMap", waiting = "waiting", incompatible = "version" }
 
 function Panel.Update()
     if not frame then return end
@@ -91,18 +89,16 @@ function Panel.Update()
         row.member = member
         row.check:SetShown(ns.IsShown(member))
         row.color:SetVertexColor(member.color[1], member.color[2], member.color[3], 1)
-        local status = Sync.GetStatus(member)
-        local suffix, missing = SUFFIX[status], status == "missing"
-        row.share:SetShown(missing)
-        row.name:SetPoint("RIGHT", missing and row.share or row, missing and "LEFT" or "RIGHT", missing and -2 or 0, 0)
+        local suffix = SUFFIX[Sync.GetStatus(member)]
         row.name:SetText(member.shortName .. (suffix and " |cff808080(" .. suffix .. ")|r" or ""))
-        row:SetAlpha((suffix or missing) and 0.65 or 1)
+        row:SetAlpha(suffix and 0.65 or 1)
         row:Show()
     end
     for i = count + 1, #rows do rows[i]:Hide() end
     frame.arrow:SetText(collapsed and "+" or "-")
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
+    frame.share:SetShown(someoneNeedsInvite())
     frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (collapsed and 0 or 5))
 end
 
@@ -135,6 +131,14 @@ function Panel.Create()
         PartyMapDB.collapsed = not PartyMapDB.collapsed or nil
         Panel.Update()
     end)
+
+    frame.share = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+    frame.share:SetSize(44, 16)
+    frame.share:SetPoint("RIGHT", -20, 0) -- left of the arrow
+    frame.share:SetNormalFontObject("GameFontNormalSmall")
+    frame.share:SetHighlightFontObject("GameFontHighlightSmall")
+    frame.share:SetText("Share")
+    frame.share:SetScript("OnClick", ns.Guard(Panel.Share))
 
     frame.alone = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.alone:SetPoint("TOPLEFT", 8, -HEADER - 3)

@@ -2,7 +2,7 @@
 
 ## 0.1.1
 
-- **Share** button beside party members without PartyMap. It opens party chat with an invitation already written, and you press Enter to send it. It replaces the "(no PartyMap)" label.
+- **Share** button at the top right of the PartyMap box while someone in your party has no PartyMap. It opens party chat with an invitation already written, and you press Enter to send it.
 
 ## 0.1.0
 

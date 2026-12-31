@@ -46,8 +46,8 @@ To update, close the game, delete the old `PartyMap` folder and install the new 
 Join a party and open the world map. The panel is in the lower left corner. Click a name to show or hide that player's quests; click the title to fold the panel away. Your choices are remembered.
 
 - Party members are off until you tick them. Only other players are listed. Your own quests already have markers, and PartyMap leaves those as they are.
-- **Share** appears beside a player whose PartyMap has not answered. It opens your chat box with an invitation for the party already written. Press Enter to send it, or change or close it first. PartyMap never sends chat messages itself. This button is new in 0.1.1 and has only passed simulated tests so far.
-- **(waiting)** means it is still loading. **(version)** means one of you has to update.
+- **(no PartyMap)** means that player's addon has not answered. **(waiting)** means it is still loading. **(version)** means one of you has to update.
+- **Share**, at the top right of the panel, invites your party to PartyMap. It is there from the start and disappears once everyone's PartyMap has answered. It opens your chat box with an invitation for the party already written. Press Enter to send it, or change or close it first. PartyMap never sends chat messages itself. This button is new in 0.1.1 and has only passed simulated tests so far.
 - `/partymap` prints the sync status.
 
 ## Report a problem

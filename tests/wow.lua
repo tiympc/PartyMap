@@ -28,7 +28,7 @@ end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
     "SetHighlightTexture", "SetAlpha", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
-    "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject", "SetIgnoreParentAlpha" }) do
+    "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject" }) do
     Widget[name] = function() end
 end
 function Widget:CreateTexture() local w = newWidget("Texture", self); return w end

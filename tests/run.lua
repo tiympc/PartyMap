@@ -294,47 +294,50 @@ local function withPlain()
 end
 local INVITE = "Install PartyMap on CurseForge so we can see each other's quests on the world map."
 
-test("Share appears only beside members without PartyMap", function()
-    local a, b, plain = withPlain()
-    wow.Run(5); eq(row(a, "Plain").share.shown, false, "while waiting"); assert(row(a, "Plain").name.text:find("waiting", 1, true))
-    wow.Run(20)
-    eq(row(a, "Plain").share.shown, true); eq(row(a, "TheNos").share.shown, false); eq(row(a, "Alex"), nil)
-    eq(row(a, "Plain").name.text, "Plain"); eq(row(a, "Plain").share.text, "Share")
-    plain.online = false; a:Fire("UNIT_CONNECTION"); eq(row(a, "Plain").share.shown, false, "offline")
-    plain.online = true; a:Fire("UNIT_CONNECTION"); wow.Run(25); eq(row(a, "Plain").share.shown, true, "back without PartyMap")
-    plain:Load(); wow.Run(15); eq(a.ns.Sync.GetStatus(a:Member("Plain")), "synced"); eq(row(a, "Plain").share.shown, false, "after installing")
-    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "H:1:0.1.1", "PARTY", "TheNos"); a.ns.Refresh()
-    eq(a.ns.Sync.GetStatus(a:Member("TheNos")), "incompatible"); eq(row(a, "TheNos").share.shown, false, "another version")
-    assert(b.ns.version)
+test("one Share button is there at once, until everyone has PartyMap", function()
+    local a = client("Alex"); wow.Run(2)
+    local share = a.env.PartyMapPanel.share
+    eq(share.shown, false, "without a party"); eq(share.text, "Share")
+    local b, plain = client("TheNos"), wow.NewClient({ name = "Plain" })
+    wow.SetParty(a, b, plain)
+    eq(share.shown, true, "the moment they join"); eq(a.ns.Sync.GetStatus(a:Member("Plain")), "waiting")
+    wow.Run(25)
+    eq(share.shown, true); assert(row(a, "Plain").name.text:find("no PartyMap", 1, true)); eq(row(a, "Plain").share, nil)
+    plain.online = false; a:Fire("UNIT_CONNECTION"); eq(share.shown, false, "only an offline player is left")
+    plain.online = true; a:Fire("UNIT_CONNECTION"); eq(share.shown, true, "back online")
+    plain:Load(); wow.Run(15); eq(share.shown, false, "after installing")
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "H:1:0.1.1", "PARTY", "TheNos"); wow.Run(1)
+    eq(a.ns.Sync.GetStatus(a:Member("TheNos")), "incompatible"); eq(share.shown, false, "another version")
+    wow.SetParty(a); eq(share.shown, false, "after leaving")
 end)
 
-test("Share sits at the right of its row and leaves the panel's size alone", function()
-    local a = withPlain()
-    wow.Run(5); local height = a.env.PartyMapPanel.h
-    wow.Run(20); local plain = row(a, "Plain")
-    eq(a.env.PartyMapPanel.h, height); eq(plain.share.parent, plain); eq(plain.share.points[1][1], "RIGHT")
-    assert(plain.share.h <= plain.h and plain.share.w < plain.w / 2)
-    local last = plain.name.points[#plain.name.points]
-    eq(last[1], "RIGHT"); eq(last[2], plain.share); eq(last[3], "LEFT")
-    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(row(a, "Plain"), nil, "folded away")
+test("Share sits in the title bar and never changes the box's size", function()
+    local a, _, plain = withPlain()
+    wow.Run(25)
+    local panel = a.env.PartyMapPanel
+    local share, height = panel.share, panel.h
+    eq(share.parent, panel.arrow.parent, "in the title bar"); eq(share.points[1][1], "RIGHT")
+    assert(share.h <= share.parent.h); assert(-share.points[1][2] >= 16, "it covers the arrow")
+    share.scripts.OnClick(share); eq(a.env.PartyMapDB.collapsed, nil, "a click must not fold the box")
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(share.shown, true, "folded")
+    a.env.PartyMapDB.collapsed = nil; a.ns.Refresh()
+    plain:Load(); wow.Run(15); eq(share.shown, false); eq(panel.h, height)
 end)
 
 test("Share fills in party chat and sends nothing", function()
     local a = withPlain()
-    wow.Run(25)
-    local plain, before = row(a, "Plain"), wow.total
+    local share, before = a.env.PartyMapPanel.share, wow.total
     eq(a.chat, nil, "chat before the click")
-    plain.share.scripts.OnClick(plain.share, "LeftButton")
+    share.scripts.OnClick(share, "LeftButton") -- right after joining
     eq(a.chat.type, "PARTY"); eq(a.chat.text, INVITE); eq(#a.said, 0, "sent"); eq(wow.total, before, "addon messages")
-    assert(#INVITE <= 255); eq(a.ns.IsShown(a:Member("Plain")), false, "the checkbox")
-    wow.Run(5); eq(#a.said, 0, "sent later")
+    assert(#INVITE <= 255); wow.Run(5); eq(#a.said, 0, "sent later")
 end)
 
 test("Share waits while the game limits chat", function()
     local a = withPlain()
     wow.Run(25); a.lockdown = true
-    local prints = #a.prints
-    row(a, "Plain").share.scripts.OnClick(row(a, "Plain").share)
+    local prints, share = #a.prints, a.env.PartyMapPanel.share
+    share.scripts.OnClick(share)
     eq(a.chat, nil); eq(#a.prints, prints + 1); eq(#a.said, 0)
 end)
 

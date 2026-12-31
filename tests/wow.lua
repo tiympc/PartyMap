@@ -28,7 +28,7 @@ end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
     "SetHighlightTexture", "SetAlpha", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
-    "SetFocus", "HighlightText" }) do
+    "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject", "SetIgnoreParentAlpha" }) do
     Widget[name] = function() end
 end
 function Widget:CreateTexture() local w = newWidget("Texture", self); return w end
@@ -119,7 +119,13 @@ function wow.NewClient(options)
     env.InCombatLockdown = function() return client.combat or false end
     env.IsModifiedClick = function(what) return what == "CHATLINK" and client.shift or false end
     env.SetItemRef = function(target, link) client.opened, client.link = target, link end
-    env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end }
+    -- As in the game, "/p " at the start selects party chat and is then removed, also without a party.
+    client.said = {}
+    env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end,
+        OpenChat = function(text)
+            local rest = text:match("^/p (.*)$")
+            client.chat = { type = rest and "PARTY" or "SAY", text = rest or text }
+        end }
     env.C_CVar = { GetCVar = function() return "1" end }
     env.BackdropTemplateMixin = {}
     client.frames = {}
@@ -213,6 +219,8 @@ function wow.NewClient(options)
     }
     -- The limits the real client applies: 255 bytes, a burst of 10, then one message per second.
     env.C_ChatInfo = {
+        InChatMessagingLockdown = function() return client.lockdown or false end,
+        SendChatMessage = function(text) client.said[#client.said + 1] = text end,
         RegisterAddonMessagePrefix = function(prefix) assert(#prefix <= 16); client.prefix = prefix; return 0 end,
         SendAddonMessage = function(prefix, text, channel)
             assert(#text <= 255, "message too long: " .. #text)

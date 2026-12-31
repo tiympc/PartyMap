@@ -281,6 +281,63 @@ test("quests in one place share a marker and show every member", function()
     pins = a:OpenMap(); eq(#pins, 1); eq(pins[1].dotCount, 0)
 end)
 
+-- The panel row of a member, if it is visible.
+local function row(c, name)
+    for _, frame in ipairs(c.frames) do if frame.member and frame.shown and frame.member.name == name then return frame end end
+end
+-- Alex with TheNos, who has PartyMap, and Plain, who does not.
+local function withPlain()
+    local a, b = client("Alex"), client("TheNos", { Quest(100, false, { 3, 8 }) })
+    local plain = wow.NewClient({ name = "Plain" })
+    wow.SetParty(a, b, plain)
+    return a, b, plain
+end
+local INVITE = "Install PartyMap on CurseForge so we can see each other's quests on the world map."
+
+test("Share appears only beside members without PartyMap", function()
+    local a, b, plain = withPlain()
+    wow.Run(5); eq(row(a, "Plain").share.shown, false, "while waiting"); assert(row(a, "Plain").name.text:find("waiting", 1, true))
+    wow.Run(20)
+    eq(row(a, "Plain").share.shown, true); eq(row(a, "TheNos").share.shown, false); eq(row(a, "Alex"), nil)
+    eq(row(a, "Plain").name.text, "Plain"); eq(row(a, "Plain").share.text, "Share")
+    plain.online = false; a:Fire("UNIT_CONNECTION"); eq(row(a, "Plain").share.shown, false, "offline")
+    plain.online = true; a:Fire("UNIT_CONNECTION"); wow.Run(25); eq(row(a, "Plain").share.shown, true, "back without PartyMap")
+    plain:Load(); wow.Run(15); eq(a.ns.Sync.GetStatus(a:Member("Plain")), "synced"); eq(row(a, "Plain").share.shown, false, "after installing")
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "H:1:0.1.1", "PARTY", "TheNos"); a.ns.Refresh()
+    eq(a.ns.Sync.GetStatus(a:Member("TheNos")), "incompatible"); eq(row(a, "TheNos").share.shown, false, "another version")
+    assert(b.ns.version)
+end)
+
+test("Share sits at the right of its row and leaves the panel's size alone", function()
+    local a = withPlain()
+    wow.Run(5); local height = a.env.PartyMapPanel.h
+    wow.Run(20); local plain = row(a, "Plain")
+    eq(a.env.PartyMapPanel.h, height); eq(plain.share.parent, plain); eq(plain.share.points[1][1], "RIGHT")
+    assert(plain.share.h <= plain.h and plain.share.w < plain.w / 2)
+    local last = plain.name.points[#plain.name.points]
+    eq(last[1], "RIGHT"); eq(last[2], plain.share); eq(last[3], "LEFT")
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(row(a, "Plain"), nil, "folded away")
+end)
+
+test("Share fills in party chat and sends nothing", function()
+    local a = withPlain()
+    wow.Run(25)
+    local plain, before = row(a, "Plain"), wow.total
+    eq(a.chat, nil, "chat before the click")
+    plain.share.scripts.OnClick(plain.share, "LeftButton")
+    eq(a.chat.type, "PARTY"); eq(a.chat.text, INVITE); eq(#a.said, 0, "sent"); eq(wow.total, before, "addon messages")
+    assert(#INVITE <= 255); eq(a.ns.IsShown(a:Member("Plain")), false, "the checkbox")
+    wow.Run(5); eq(#a.said, 0, "sent later")
+end)
+
+test("Share waits while the game limits chat", function()
+    local a = withPlain()
+    wow.Run(25); a.lockdown = true
+    local prints = #a.prints
+    row(a, "Plain").share.scripts.OnClick(row(a, "Plain").share)
+    eq(a.chat, nil); eq(#a.prints, prints + 1); eq(#a.said, 0)
+end)
+
 test("the panel lists only other players and never draws the local player", function()
     local a = client("Alex", { Quest(100, false, { 3, 8 }) }, { [103] = true })
     local function rows()
@@ -553,7 +610,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.0", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.1", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

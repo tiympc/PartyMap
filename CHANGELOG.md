@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- **Share** button beside party members without PartyMap. It opens party chat with an invitation already written, and you press Enter to send it. It replaces the "(no PartyMap)" label.
+
 ## 0.1.0
 
 First version.

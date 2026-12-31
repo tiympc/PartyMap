@@ -54,7 +54,7 @@ local function createRow(index)
     return row
 end
 
-local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :) It's an addon on CurseForge."
+local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :D It's an addon on CurseForge."
 
 local SHARE_PAUSE = 10 -- seconds the button stays locked, so that nobody can spam the invitation
 local sharePaused = false

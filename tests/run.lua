@@ -292,7 +292,7 @@ local function withPlain()
     wow.SetParty(a, b, plain)
     return a, b, plain
 end
-local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :) It's an addon on CurseForge."
+local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :D It's an addon on CurseForge."
 
 test("one Share button is there at once, until everyone has PartyMap", function()
     local a = client("Alex"); wow.Run(2)

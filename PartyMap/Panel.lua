@@ -53,7 +53,7 @@ local function createRow(index)
     return row
 end
 
-local INVITE = "/p Install PartyMap on CurseForge so we can see each other's quests on the world map."
+local INVITE = "/p Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :) It's an addon on CurseForge."
 
 -- Opens the chat input with an invitation in it. The player edits, sends or dismisses it; nothing is sent from here.
 function Panel.Share()

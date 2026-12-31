@@ -88,9 +88,10 @@ function Quests.GetActive()
     local log = C_QuestLog
     local count = plain(ns.Try(log.GetNumQuestLogEntries))
     if type(count) ~= "number" then return nil end
-    local quests = {}
+    local quests, header = {}, nil
     for index = 1, count do
         local info = ns.Try(log.GetInfo, index)
+        if info and info.isHeader then header = plain(info.title) end
         local id = info and not info.isHeader and not info.isHidden and plain(info.questID)
         if id and id > 0 and not plain(ns.Try(log.IsFailed, id)) then
             local rows = ns.Try(log.GetQuestObjectives, id)
@@ -109,10 +110,28 @@ function Quests.GetActive()
                 end
             end
             -- Talk-to quests have no objectives and are ready as soon as they are accepted.
-            quests[id] = { ready = ready or #rows == 0, objectives = objectives, points = Quests.Scan().points[id] or {} }
+            quests[id] = { ready = ready or #rows == 0, objectives = objectives, points = Quests.Scan().points[id] or {}, header = header }
         end
     end
     return quests
+end
+
+-- The game has no map for a dungeon. Its quests are found by their heading in the quest log instead.
+-- Returns the dungeon's name in a form that Quests.IsIn can compare, or nil outside of dungeons.
+local function simple(name)
+    return name and name:lower():gsub("^the ", "")
+end
+
+function Quests.GetDungeon()
+    local name, kind = ns.Try(GetInstanceInfo)
+    name, kind = plain(name), plain(kind)
+    return kind == "party" and type(name) == "string" and name ~= "" and simple(name) or nil
+end
+
+-- One name can hold the other, as in "Scarlet Monastery" and "Scarlet Monastery - Library".
+function Quests.IsIn(quest, dungeon)
+    local header = simple(quest.header)
+    return header ~= nil and header ~= "" and (header:find(dungeon, 1, true) or dungeon:find(header, 1, true)) ~= nil
 end
 
 ---------------------------------------------------------------------------

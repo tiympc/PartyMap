@@ -3,9 +3,10 @@ local _, ns = ...
 local Panel = {}
 ns.Panel = Panel
 
-local Sync = ns.Sync
+local Sync, Quests = ns.Sync, ns.Quests
 
-local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- BOTTOM is the space under the last row
+local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- BOTTOM is the space under everything
+local FOOTER = 24 -- the row of the zone button, with a gap above it
 local frame, rows = nil, {}
 
 local function onClick(row)
@@ -53,16 +54,26 @@ local function createRow(index)
     return row
 end
 
-local INVITE = "/p Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :) It's an addon on CurseForge."
+local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :) It's an addon on CurseForge."
 
--- Opens the chat input with an invitation in it. The player edits, sends or dismisses it; nothing is sent from here.
+local SHARE_PAUSE = 30 -- seconds, so that a double click cannot post the invitation twice
+local sharePaused = false
+
+-- Posts the invitation in party chat. Only a click on Share addon may call this; PartyMap never posts by itself.
 function Panel.Share()
+    if sharePaused or not IsInGroup() then return end
     -- During some fights the game refuses chat that an addon started, so the message could not be sent.
     if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
         ns.Print("The game is limiting chat right now. Try again after the fight.")
         return
     end
-    ChatFrameUtil.OpenChat(INVITE)
+    C_ChatInfo.SendChatMessage(INVITE, Sync.Channel())
+    sharePaused = true
+    frame.share:SetEnabled(false)
+    C_Timer.After(SHARE_PAUSE, function()
+        sharePaused = false
+        frame.share:SetEnabled(true)
+    end)
 end
 
 -- True from the moment someone joins until their PartyMap answers, so there is no wait to invite them.
@@ -71,6 +82,75 @@ local function someoneNeedsInvite()
         if not member.isSelf and member.online and not member.heardAt then return true end
     end
     return false
+end
+
+---------------------------------------------------------------------------
+-- Sharing the zone's quests: the game's own "Share Quest", for each quest on the map being viewed.
+-- Inside a dungeon, which has no map, it is each quest for that dungeon.
+---------------------------------------------------------------------------
+
+-- Every shared quest opens a window for the others, and the game turns away a quest that arrives while
+-- they still have one open. So they go out one at a time.
+local QUEST_GAP = 5 -- seconds
+local pending, total -- quest IDs still to share and how many there were, while sharing
+
+-- Someone may still need this quest. Players without PartyMap could have it, but nobody can know.
+local function someoneLacks(questId)
+    for _, member in ipairs(Sync.members) do
+        if not member.isSelf and member.online and not (member.active and member.active[questId]) then return true end
+    end
+    return false
+end
+
+local function canShare(questId)
+    local pushable = ns.Try(C_QuestLog.IsPushableQuest, questId)
+    return not ns.IsSecret(pushable) and pushable == true and someoneLacks(questId)
+end
+
+local function isOnMap(quest, map)
+    for _, point in ipairs(quest.points) do
+        if point.map == map then return true end
+    end
+    return false
+end
+
+-- Returns the quests to share and whether they are a dungeon's.
+local function zoneQuests()
+    local list, me = {}, Sync.members[1]
+    if not me or not me.active or not IsInGroup() or IsInRaid() then return list, false end
+    local dungeon, map = Quests.GetDungeon(), WorldMapFrame:GetMapID()
+    for id, quest in pairs(me.active) do
+        local here
+        if dungeon then here = Quests.IsIn(quest, dungeon) else here = isOnMap(quest, map) end
+        if here and canShare(id) then list[#list + 1] = id end
+    end
+    table.sort(list)
+    return list, dungeon ~= nil
+end
+
+local function shareNext()
+    local id
+    if IsInGroup() and not IsInRaid() then
+        repeat id = table.remove(pending, 1) until not id or canShare(id)
+    end
+    local index = id and ns.Try(C_QuestLog.GetLogIndexForQuestID, id)
+    if index then
+        C_Timer.After(QUEST_GAP, ns.Guard(shareNext))
+        QuestLogPushQuest(index)
+    elseif id then
+        return shareNext() -- it has just left the quest log
+    else
+        pending, total = nil, nil
+    end
+    Panel.Update()
+end
+
+function Panel.ShareZone()
+    if pending then return end
+    local list = zoneQuests()
+    if not list[1] then return end
+    pending, total = list, #list
+    shareNext()
 end
 
 local SUFFIX = { offline = "offline", missing = "no PartyMap", waiting = "waiting", incompatible = "version" }
@@ -99,7 +179,13 @@ function Panel.Update()
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
     frame.share:SetShown(someoneNeedsInvite())
-    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (collapsed and 0 or BOTTOM))
+    local quests, inDungeon = zoneQuests()
+    local zone = not collapsed and (pending ~= nil or #quests > 0)
+    frame.zone:SetShown(zone)
+    frame.zone:SetEnabled(not pending)
+    frame.zone:SetText(pending and ("Sharing %d of %d"):format(total - #pending, total) 
+        or (inDungeon and "Share dungeon quests (%d)" or "Share zone quests (%d)"):format(#quests))
+    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (zone and FOOTER or 0) + (collapsed and 0 or BOTTOM))
 end
 
 function Panel.Create()
@@ -133,12 +219,21 @@ function Panel.Create()
     end)
 
     frame.share = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
-    frame.share:SetSize(44, 16)
-    frame.share:SetPoint("RIGHT", -20, 0) -- left of the arrow
+    frame.share:SetSize(70, 16)
+    frame.share:SetPoint("RIGHT", -18, 0) -- left of the arrow
     frame.share:SetNormalFontObject("GameFontNormalSmall")
     frame.share:SetHighlightFontObject("GameFontHighlightSmall")
-    frame.share:SetText("Share")
+    frame.share:SetDisabledFontObject("GameFontDisableSmall")
+    frame.share:SetText("Share addon")
     frame.share:SetScript("OnClick", ns.Guard(Panel.Share))
+
+    frame.zone = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.zone:SetSize(WIDTH - 16, 18)
+    frame.zone:SetPoint("BOTTOM", 0, BOTTOM)
+    frame.zone:SetNormalFontObject("GameFontNormalSmall")
+    frame.zone:SetHighlightFontObject("GameFontHighlightSmall")
+    frame.zone:SetDisabledFontObject("GameFontDisableSmall")
+    frame.zone:SetScript("OnClick", ns.Guard(Panel.ShareZone))
 
     frame.alone = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.alone:SetPoint("TOPLEFT", 8, -HEADER - 3)

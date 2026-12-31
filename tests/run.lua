@@ -297,7 +297,7 @@ local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see e
 test("one Share button is there at once, until everyone has PartyMap", function()
     local a = client("Alex"); wow.Run(2)
     local share = a.env.PartyMapPanel.share
-    eq(share.shown, false, "without a party"); eq(share.text, "Share")
+    eq(share.shown, false, "without a party"); eq(share.text, "Share addon")
     local b, plain = client("TheNos"), wow.NewClient({ name = "Plain" })
     wow.SetParty(a, b, plain)
     eq(share.shown, true, "the moment they join"); eq(a.ns.Sync.GetStatus(a:Member("Plain")), "waiting")
@@ -327,21 +327,90 @@ test("Share sits in the title bar and never changes the box's size", function()
     plain:Load(); wow.Run(15); eq(share.shown, false); eq(panel.h, height)
 end)
 
-test("Share fills in party chat and sends nothing", function()
+test("one click on Share addon posts the invitation once", function()
     local a = withPlain()
     local share, before = a.env.PartyMapPanel.share, wow.total
-    eq(a.chat, nil, "chat before the click")
-    share.scripts.OnClick(share, "LeftButton") -- right after joining
-    eq(a.chat.type, "PARTY"); eq(a.chat.text, INVITE); eq(#a.said, 0, "sent"); eq(wow.total, before, "addon messages")
-    assert(#INVITE <= 255); wow.Run(5); eq(#a.said, 0, "sent later")
+    wow.Run(5); eq(#a.said, 0, "sent without a click")
+    share.scripts.OnClick(share, "LeftButton")
+    eq(#a.said, 1); eq(a.said[1].text, INVITE); eq(a.said[1].type, "PARTY"); assert(#INVITE <= 255)
+    eq(share.disabled, true); share.scripts.OnClick(share); wow.Run(25); share.scripts.OnClick(share)
+    eq(#a.said, 1, "a double click must not post it twice")
+    wow.Run(10); eq(share.disabled, false); eq(#a.said, 1, "sent by itself")
+    share.scripts.OnClick(share); eq(#a.said, 2, "a later click works again")
 end)
 
-test("Share waits while the game limits chat", function()
+test("Share addon waits while the game limits chat", function()
     local a = withPlain()
     wow.Run(25); a.lockdown = true
     local prints, share = #a.prints, a.env.PartyMapPanel.share
     share.scripts.OnClick(share)
-    eq(a.chat, nil); eq(#a.prints, prints + 1); eq(#a.said, 0)
+    eq(#a.said, 0); eq(#a.prints, prints + 1); eq(share.disabled, nil, "still usable")
+    a.lockdown = false; share.scripts.OnClick(share); eq(#a.said, 1, "after the fight")
+end)
+
+-- Alex has two quests in zone 1 and one in zone 2. Plain has no PartyMap.
+local function zoneParty()
+    local a = client("Alex", { Quest(100, false, { 3, 8 }), Quest(102, false, { 1, 5 }), Quest(103, false, { 0, 1 }) })
+    a.map = 1
+    local b, plain = client("TheNos", { Quest(100, false, { 0, 8 }) }), wow.NewClient({ name = "Plain" })
+    return a, b, plain, a.env.PartyMapPanel.zone
+end
+
+test("Share zone quests offers each quest on this map, one at a time", function()
+    local a, b, plain, zone = zoneParty()
+    wow.Run(2); eq(zone.shown, false, "without a party")
+    wow.SetParty(a, b, plain); wow.Run(6)
+    eq(zone.shown, true); eq(zone.text, "Share zone quests (2)"); wow.Run(20); eq(#a.pushed, 0, "shared without a click")
+    zone.scripts.OnClick(zone); zone.scripts.OnClick(zone)
+    eq(#a.pushed, 1, "only the first at once"); eq(a.pushed[1], 100); eq(zone.text, "Sharing 1 of 2"); eq(zone.disabled, true)
+    a.map = 2; wow.Run(6)
+    eq(#a.pushed, 2); eq(a.pushed[2], 103, "the map that was open at the click counts"); eq(zone.text, "Sharing 2 of 2")
+    wow.Run(6); eq(zone.disabled, false); eq(zone.text, "Share zone quests (1)", "zone 2"); wow.Run(20); eq(#a.pushed, 2)
+    eq(#a.said, 0, "chat")
+end)
+
+test("Share zone quests leaves out what cannot be shared or everyone has", function()
+    local a, b, _, zone = zoneParty()
+    wow.SetParty(a, b); wow.Run(6)
+    eq(zone.text, "Share zone quests (1)", "TheNos already has 100")
+    a.unshareable[103] = true; a.ns.Refresh(); eq(zone.shown, false, "nothing left to share")
+    a.unshareable[103] = nil; b.online = false; a:Fire("UNIT_CONNECTION"); eq(zone.shown, false, "nobody is online")
+end)
+
+test("Share zone quests stops with the party and skips a dropped quest", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(6)
+    zone.scripts.OnClick(zone); eq(#a.pushed, 1)
+    table.remove(a.log, 3); wow.Run(8); eq(#a.pushed, 1, "103 was abandoned"); eq(zone.disabled, false)
+    a.log[3] = Quest(103, false, { 0, 1 }); a:Fire("QUEST_LOG_UPDATE"); wow.Run(3)
+    zone.scripts.OnClick(zone); eq(#a.pushed, 2); wow.SetParty(a); wow.Run(10)
+    eq(#a.pushed, 2, "after leaving"); eq(zone.shown, false)
+end)
+
+test("the zone button keeps its space at the bottom of the box", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(6)
+    local panel, last = a.env.PartyMapPanel, row(a, "Plain")
+    eq(zone.points[1][1], "BOTTOM"); assert(zone.points[1][3] >= 10, "space under the button")
+    assert(panel.h - zone.points[1][3] - zone.h >= -last.points[1][3] + last.h + 4, "it covers the last player")
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(zone.shown, false, "folded"); eq(panel.h, 24)
+end)
+
+test("inside a dungeon the button shares that dungeon's quests", function()
+    local a, b, plain, zone = zoneParty()
+    -- Without a dungeon map the world map is shown and the dungeon's quests have no position.
+    a.log = { { isHeader = true, title = "Westfall", questID = 0 }, Quest(100, false, { 3, 8 }),
+        { isHeader = true, title = "The Deadmines", questID = 0 }, Quest(500, false, { 0, 1 }), Quest(501, false, { 0, 1 }) }
+    a.dungeon, a.map = "Deadmines", 947
+    wow.SetParty(a, b, plain); wow.Run(6)
+    eq(zone.shown, true); eq(zone.text, "Share dungeon quests (2)")
+    zone.scripts.OnClick(zone); wow.Run(11)
+    eq(#a.pushed, 2); eq(a.pushed[1], 500); eq(a.pushed[2], 501)
+    a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(zone.shown, false, "no quests for this one")
+    a.dungeon, a.map = nil, 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "outside again")
+    local Q = a.ns.Quests
+    a.dungeon = "Scarlet Monastery - Library"
+    eq(Q.IsIn({ header = "Scarlet Monastery" }, Q.GetDungeon()), true); eq(Q.IsIn({ header = "Westfall" }, Q.GetDungeon()), false); eq(Q.IsIn({}, Q.GetDungeon()), false)
 end)
 
 test("the panel lists only other players and never draws the local player", function()

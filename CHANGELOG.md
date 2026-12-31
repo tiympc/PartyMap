@@ -2,7 +2,8 @@
 
 ## 0.1.1
 
-- **Share** button at the top right of the PartyMap box while someone in your party has no PartyMap. It opens party chat with an invitation already written, and you press Enter to send it.
+- **Share addon** button at the top right of the PartyMap box while someone in your party has no PartyMap. One click posts a short invitation in party chat.
+- **Share zone quests** button: shares every quest you have on the map you are looking at, or in the dungeon you are in, one at a time. It uses the game's own quest sharing, so the others do not need PartyMap.
 
 ## 0.1.0
 

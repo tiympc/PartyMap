@@ -28,7 +28,7 @@ end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
     "SetHighlightTexture", "SetAlpha", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
-    "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject" }) do
+    "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject", "SetDisabledFontObject" }) do
     Widget[name] = function() end
 end
 function Widget:CreateTexture() local w = newWidget("Texture", self); return w end
@@ -47,6 +47,7 @@ function Widget:SetAllPoints() end
 function Widget:ClearAllPoints() self.points = {} end
 function Widget:SetScript(name, fn) self.scripts[name] = fn end
 function Widget:RegisterEvent(event) self.client.events[event] = self end
+function Widget:SetEnabled(v) self.disabled = not v end
 function Widget:Show() self.shown = true end
 function Widget:SetMouseClickEnabled(v) self.clicks = v end
 function Widget:SetPassThroughButtons(...) assert(not self.client.combat, "blocked in combat"); self.passes = { ... } end
@@ -119,13 +120,10 @@ function wow.NewClient(options)
     env.InCombatLockdown = function() return client.combat or false end
     env.IsModifiedClick = function(what) return what == "CHATLINK" and client.shift or false end
     env.SetItemRef = function(target, link) client.opened, client.link = target, link end
-    -- As in the game, "/p " at the start selects party chat and is then removed, also without a party.
-    client.said = {}
-    env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end,
-        OpenChat = function(text)
-            local rest = text:match("^/p (.*)$")
-            client.chat = { type = rest and "PARTY" or "SAY", text = rest or text }
-        end }
+    client.said, client.pushed, client.unshareable = {}, {}, {}
+    env.QuestLogPushQuest = function(index) assert(party()); client.pushed[#client.pushed + 1] = client.log[index].questID end
+    env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end }
+    env.GetInstanceInfo = function() return client.dungeon or "Azeroth", client.dungeon and "party" or "none" end
     env.C_CVar = { GetCVar = function() return "1" end }
     env.BackdropTemplateMixin = {}
     client.frames = {}
@@ -211,6 +209,8 @@ function wow.NewClient(options)
             end
             return list
         end,
+        IsPushableQuest = function(id) return not client.unshareable[id] end,
+        GetLogIndexForQuestID = function(id) for i, q in ipairs(client.log) do if q.questID == id then return i end end end,
         IsFailed = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.failed or false end end return false end,
         GetQuestObjectives = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.objectives end end
             local place = wow.places[id] -- a quest that is not in this player's own log
@@ -220,7 +220,7 @@ function wow.NewClient(options)
     -- The limits the real client applies: 255 bytes, a burst of 10, then one message per second.
     env.C_ChatInfo = {
         InChatMessagingLockdown = function() return client.lockdown or false end,
-        SendChatMessage = function(text) client.said[#client.said + 1] = text end,
+        SendChatMessage = function(text, kind) client.said[#client.said + 1] = { text = text, type = kind } end,
         RegisterAddonMessagePrefix = function(prefix) assert(#prefix <= 16); client.prefix = prefix; return 0 end,
         SendAddonMessage = function(prefix, text, channel)
             assert(#text <= 255, "message too long: " .. #text)

@@ -47,7 +47,8 @@ Join a party and open the world map. The panel is in the lower left corner. Clic
 
 - Party members are off until you tick them. Only other players are listed. Your own quests already have markers, and PartyMap leaves those as they are.
 - **(no PartyMap)** means that player's addon has not answered. **(waiting)** means it is still loading. **(version)** means one of you has to update.
-- **Share**, at the top right of the panel, invites your party to PartyMap. It is there from the start and disappears once everyone's PartyMap has answered. It opens your chat box with an invitation for the party already written. Press Enter to send it, or change or close it first. PartyMap never sends chat messages itself. This button is new in 0.1.1 and has only passed simulated tests so far.
+- **Share addon**, at the top right of the panel, invites your party to PartyMap. It is there from the start and disappears once everyone's PartyMap has answered. One click posts a short invitation in party chat, and the button then rests for 30 seconds. PartyMap never posts in chat unless you click it. Both share buttons are new in 0.1.1 and have only passed simulated tests so far.
+- **Share zone quests**, at the bottom of the panel, shares every quest you have on the map you are looking at, using the game's own quest sharing, so it also works for players without PartyMap. Inside a dungeon it shares your quests for that dungeon. Quests go out one at a time, 5 seconds apart, because each opens a window for the others. It leaves out quests the game does not let you share and quests everyone is known to have.
 - `/partymap` prints the sync status.
 
 ## Report a problem
@@ -69,7 +70,7 @@ The report has version numbers, sync status, quest numbers and positions, and an
 - PartyMap shows the positions the game gives for each quest, usually one point per area and not every single spawn.
 - A quest without a position from the game cannot be shown. If all are missing, check that quest guidance is turned on in the game's options.
 - Sharing works in parties of up to five and pauses in raids.
-- PartyMap sends only quest numbers, progress counts and quest positions, and only to your party. It never sends where you are.
+- In the background, PartyMap sends only quest numbers, progress counts and quest positions, and only to your party. It never sends where you are.
 
 ## Development
 

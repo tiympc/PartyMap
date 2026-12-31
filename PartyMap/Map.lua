@@ -567,6 +567,7 @@ local function onUpdate()
     local map, scale = WorldMapFrame:GetMapID(), WorldMapFrame:GetCanvasScale()
     local width, height = canvas:GetSize()
     if not map or not scale or scale <= 0 or width <= 0 then return end
+    if map ~= lastMap then ns.Panel.Update() end -- its zone button counts the quests on this map
     if map ~= lastMap or scale ~= lastScale or width ~= lastWidth or height ~= lastHeight then
         lastMap, lastScale, lastWidth, lastHeight = map, scale, width, height
         Map.dirty = true

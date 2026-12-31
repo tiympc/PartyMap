@@ -69,7 +69,7 @@ local function inParty()
     return IsInGroup() and not IsInRaid()
 end
 
-local function channel()
+function Sync.Channel()
     if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
     return "PARTY"
 end
@@ -206,7 +206,7 @@ local function shareChanges(force)
 end
 
 local function send(text)
-    local ok, result = pcall(C_ChatInfo.SendAddonMessage, Protocol.PREFIX, text, channel())
+    local ok, result = pcall(C_ChatInfo.SendAddonMessage, Protocol.PREFIX, text, Sync.Channel())
     if ok and (result == nil or result == true or result == 0) then
         sent = sent + 1
         return true

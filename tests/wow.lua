@@ -120,6 +120,9 @@ function wow.NewClient(options)
     env.InCombatLockdown = function() return client.combat or false end
     env.IsModifiedClick = function(what) return what == "CHATLINK" and client.shift or false end
     env.SetItemRef = function(target, link) client.opened, client.link = target, link end
+    env.ERR_QUEST_PUSH_ACCEPTED_S, env.ERR_QUEST_PUSH_DECLINED_S = "%s has accepted your quest.", "%s has declined your quest."
+    env.ERR_QUEST_PUSH_BUSY_S, env.ERR_QUEST_PUSH_SUCCESS_S = "%s is busy.", "Sharing quest with %s..."
+    env.ERR_QUEST_PUSH_ONQUEST_S = "%1$s is already on that quest."
     client.said, client.pushed, client.unshareable = {}, {}, {}
     env.QuestLogPushQuest = function(index) assert(party()); client.pushed[#client.pushed + 1] = client.log[index].questID end
     env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end }

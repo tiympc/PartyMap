@@ -363,10 +363,11 @@ test("Share zone quests offers each quest on this map, one at a time", function(
     wow.SetParty(a, b, plain); wow.Run(6)
     eq(zone.shown, true); eq(zone.text, "Share zone quests (2)"); wow.Run(20); eq(#a.pushed, 0, "shared without a click")
     for _ = 1, 10 do zone.scripts.OnClick(zone) end
-    eq(#a.pushed, 1, "only the first at once, also when spammed"); eq(a.pushed[1], 100); eq(zone.text, "Sharing 1 of 2"); eq(zone.disabled, true)
-    a.map = 2; wow.Run(6)
-    eq(#a.pushed, 2); eq(a.pushed[2], 103, "the map that was open at the click counts"); eq(zone.text, "Sharing 2 of 2")
-    wow.Run(6); eq(zone.disabled, false); eq(zone.text, "Share zone quests (1)", "zone 2"); wow.Run(20); eq(#a.pushed, 2)
+    eq(#a.pushed, 1, "only the first at once, also when spammed"); eq(a.pushed[1], 100); eq(zone.text, "Sharing (2 left)"); eq(zone.disabled, true)
+    a.map = 2; wow.Run(3.5)
+    eq(#a.pushed, 2); eq(a.pushed[2], 103, "the map that was open at the click counts"); eq(zone.text, "Sharing (1 left)")
+    wow.Run(4); eq(zone.disabled, true, "still locked"); eq(zone.text, "Quests shared")
+    wow.Run(5); eq(zone.disabled, false); eq(zone.text, "Share zone quests (1)", "zone 2"); wow.Run(20); eq(#a.pushed, 2)
     eq(#a.said, 0, "chat")
 end)
 
@@ -382,9 +383,9 @@ test("Share zone quests stops with the party and skips a dropped quest", functio
     local a, b, plain, zone = zoneParty()
     wow.SetParty(a, b, plain); wow.Run(6)
     zone.scripts.OnClick(zone); eq(#a.pushed, 1)
-    table.remove(a.log, 3); wow.Run(8); eq(#a.pushed, 1, "103 was abandoned"); eq(zone.disabled, false)
+    table.remove(a.log, 3); wow.Run(10); eq(#a.pushed, 1, "103 was abandoned"); eq(zone.disabled, false)
     a.log[3] = Quest(103, false, { 0, 1 }); a:Fire("QUEST_LOG_UPDATE"); wow.Run(3)
-    zone.scripts.OnClick(zone); eq(#a.pushed, 2); wow.SetParty(a); wow.Run(10)
+    zone.scripts.OnClick(zone); eq(#a.pushed, 2); wow.SetParty(a); eq(zone.shown, false, "at once"); wow.Run(10)
     eq(#a.pushed, 2, "after leaving"); eq(zone.shown, false)
 end)
 
@@ -415,6 +416,35 @@ test("quests listed under the zone are shared without a position on its map", fu
     wow.SetParty(a, b); wow.Run(3); a.env.SlashCmdList.PARTYMAP("report"); assert(a.env.PartyMapDB.report:find("100 everyone has it", 1, true))
 end)
 
+test("the next quest follows the answers, also with the map closed", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(6)
+    zone.scripts.OnClick(zone); a.env.WorldMapFrame.shown = false
+    a:Fire("CHAT_MSG_SYSTEM", "Sharing quest with Plain..."); a:Fire("CHAT_MSG_SYSTEM", "Plain has accepted your quest.")
+    a:Fire("UI_INFO_MESSAGE", 1, "Plain has accepted your quest."); wow.Run(1.5); eq(#a.pushed, 1, "TheNos has not answered")
+    a:Fire("CHAT_MSG_SYSTEM", "TheNos is already on that quest."); wow.Run(0.6); eq(#a.pushed, 2, "well before 3 seconds")
+    a:Fire("CHAT_MSG_SYSTEM", "Plain has declined your quest."); a:Fire("CHAT_MSG_SYSTEM", "TheNos has accepted your quest.")
+    wow.Run(0.5); eq(#a.pushed, 2); wow.Run(1.5); eq(zone.text, "Quests shared"); wow.Run(20); eq(#a.pushed, 2); eq(zone.disabled, false)
+end)
+
+test("a running list cannot be changed by more clicks or another zone", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(6)
+    zone.scripts.OnClick(zone); a.map = 2 -- zone 2 has only quest 102
+    for _ = 1, 4 do zone.scripts.OnClick(zone); wow.Run(1) end
+    eq(#a.pushed, 2); eq(a.pushed[1], 100); eq(a.pushed[2], 103)
+    wow.Run(10); eq(#a.pushed, 2); zone.scripts.OnClick(zone); eq(a.pushed[3], 102, "a new list afterwards")
+end)
+
+test("a quest somebody was too busy for goes out once more", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(6)
+    zone.scripts.OnClick(zone); wow.Run(3.5); eq(#a.pushed, 2)
+    a:Fire("CHAT_MSG_SYSTEM", "Plain is busy."); a:Fire("UI_INFO_MESSAGE", 1, "Plain is busy.")
+    wow.Run(3); eq(#a.pushed, 3); eq(a.pushed[3], a.pushed[2]); a:Fire("CHAT_MSG_SYSTEM", "Plain is busy.")
+    wow.Run(20); eq(#a.pushed, 3, "only once more"); eq(zone.disabled, false)
+end)
+
 test("inside a dungeon the button shares that dungeon's quests", function()
     local a, b, plain, zone = zoneParty()
     -- Without a dungeon map the world map is shown and the dungeon's quests have no position.
@@ -423,7 +453,7 @@ test("inside a dungeon the button shares that dungeon's quests", function()
     a.dungeon, a.map = "Deadmines", 947
     wow.SetParty(a, b, plain); wow.Run(6)
     eq(zone.shown, true); eq(zone.text, "Share dungeon quests (2)")
-    zone.scripts.OnClick(zone); wow.Run(11)
+    zone.scripts.OnClick(zone); wow.Run(13)
     eq(#a.pushed, 2); eq(a.pushed[1], 500); eq(a.pushed[2], 501)
     a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(zone.shown, false, "no quests for this one")
     a.dungeon, a.map = nil, 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "outside again")

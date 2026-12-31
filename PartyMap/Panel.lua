@@ -90,9 +90,12 @@ end
 ---------------------------------------------------------------------------
 
 -- Every shared quest opens a window for the others, and the game turns away a quest that arrives while
--- they still have one open. So they go out one at a time.
-local QUEST_GAP = 5 -- seconds
-local pending, total -- quest IDs still to share and how many there were, while sharing
+-- they still have one open. So the next one goes out when everybody has answered, or after a short wait.
+local LONGEST_WAIT, SHORTEST_WAIT = 3, 1 -- seconds between two quests
+local ZONE_LOCK = 5 -- seconds the button stays locked after the last quest
+-- While sharing: left = quest IDs still to go, id = the one just sent, sentAt, answers = who has answered it,
+-- again = quests already put back for someone who was busy, step = counts up so that old timers do nothing
+local sharing
 
 -- Someone may still need this quest. Players without PartyMap could have it, but nobody can know.
 local function someoneLacks(questId)
@@ -144,28 +147,88 @@ local function zoneQuests()
     return list, dungeon ~= nil
 end
 
-local function shareNext()
-    local id
+-- The game's texts for an answer, such as "%s has accepted your quest.", as search patterns. The player's
+-- own language is used because the texts come from the game.
+local ANSWERS = { "ACCEPTED", "DECLINED", "ONQUEST", "ALREADY_DONE", "INVALID", "PREREQUISITE", "LOG_FULL", "TOO_FAR",
+    "DEAD", "LOW_LEVEL", "HIGH_LEVEL", "CLASS", "RACE", "WRONG_FACTION", "LOW_FACTION", "HIGH_FACTION" }
+local answerPatterns, busyPattern
+
+local function toPattern(name)
+    local text = _G["ERR_QUEST_PUSH_" .. name .. "_S"]
+    if type(text) ~= "string" then return nil end
+    text = text:gsub("%%%d?%$?s", "\1"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\1", "(.+)")
+    return "^" .. text .. "$"
+end
+
+local shareNext
+local function shareNextIn(seconds)
+    sharing.step = sharing.step + 1
+    local step = sharing.step
+    C_Timer.After(seconds, ns.Guard(function()
+        if sharing and sharing.step == step then shareNext() end
+    end))
+end
+
+function shareNext()
+    local id, index
     if IsInGroup() and not IsInRaid() then
-        repeat id = table.remove(pending, 1) until not id or canShare(id)
+        repeat
+            id = table.remove(sharing.left, 1)
+            index = id and canShare(id) and ns.Try(C_QuestLog.GetLogIndexForQuestID, id)
+        until not id or index
     end
-    local index = id and ns.Try(C_QuestLog.GetLogIndexForQuestID, id)
-    if index then
-        C_Timer.After(QUEST_GAP, ns.Guard(shareNext))
+    if id then
+        sharing.id, sharing.sentAt, sharing.answers = id, GetTime(), {}
+        shareNextIn(LONGEST_WAIT)
         QuestLogPushQuest(index)
-    elseif id then
-        return shareNext() -- it has just left the quest log
+    elseif not sharing.done then
+        sharing.left, sharing.id, sharing.done = {}, nil, true
+        shareNextIn(ZONE_LOCK)
     else
-        pending, total = nil, nil
+        sharing = nil
     end
     Panel.Update()
 end
 
+local function onAnswer(text)
+    if not sharing or not sharing.id or ns.IsSecret(text) or type(text) ~= "string" then return end
+    if not answerPatterns then
+        answerPatterns, busyPattern = {}, toPattern("BUSY")
+        for _, name in ipairs(ANSWERS) do answerPatterns[#answerPatterns + 1] = toPattern(name) end
+    end
+    if busyPattern and text:match(busyPattern) then
+        local id = sharing.id
+        if not sharing.again[id] then -- once more at the end, for whoever was busy
+            sharing.again[id] = true
+            table.insert(sharing.left, id)
+        end
+        return
+    end
+    for _, pattern in ipairs(answerPatterns) do
+        local name = text:match(pattern)
+        if name then
+            sharing.answers[name] = true
+            break
+        end
+    end
+    local waiting = 0
+    for _, member in ipairs(Sync.members) do
+        if not member.isSelf and member.online then waiting = waiting + 1 end
+    end
+    for _ in pairs(sharing.answers) do waiting = waiting - 1 end
+    if waiting <= 0 then
+        sharing.answers = {}
+        shareNextIn(math.max(0.3, SHORTEST_WAIT - (GetTime() - sharing.sentAt)))
+    end
+end
+ns.On("CHAT_MSG_SYSTEM", onAnswer)
+ns.On("UI_INFO_MESSAGE", function(_, text) onAnswer(text) end)
+
 function Panel.ShareZone()
-    if pending then return end
+    if sharing then return end
     local list = zoneQuests()
     if not list[1] then return end
-    pending, total = list, #list
+    sharing = { left = list, again = {}, step = 0 }
     shareNext()
 end
 
@@ -196,11 +259,14 @@ function Panel.Update()
     frame.alone:SetShown(alone)
     frame.share:SetShown(someoneNeedsInvite())
     local quests, inDungeon = zoneQuests()
-    local zone = not collapsed and (pending ~= nil or #quests > 0)
+    local zone = not collapsed and (sharing ~= nil and IsInGroup() or #quests > 0)
     frame.zone:SetShown(zone)
-    frame.zone:SetEnabled(not pending)
-    frame.zone:SetText(pending and ("Sharing %d of %d"):format(total - #pending, total) 
-        or (inDungeon and "Share dungeon quests (%d)" or "Share zone quests (%d)"):format(#quests))
+    frame.zone:SetEnabled(not sharing)
+    if sharing then
+        frame.zone:SetText(sharing.done and "Quests shared" or ("Sharing (%d left)"):format(#sharing.left + 1))
+    else
+        frame.zone:SetText((inDungeon and "Share dungeon quests (%d)" or "Share zone quests (%d)"):format(#quests))
+    end
     frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (zone and FOOTER or 0) + (collapsed and 0 or BOTTOM))
 end
 

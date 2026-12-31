@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Shared quests now stand out: their circles are the larger ones, and objectives of quests you do not share are the smaller ones.
+- A shared quest's circle goes on whichever side of your marker is free.
+
 ## 0.4.1
 
 - The small dots that mark party members on a quest are about 25% larger.

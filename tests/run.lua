@@ -363,14 +363,14 @@ local function split(pins)
     return badges, markers
 end
 
-test("a shared quest adds a dot to the game's own marker", function()
+test("a shared quest adds a large circle to the game's own marker", function()
     local a = shared({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
     a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
     local badges, markers = split(a:OpenMap())
     eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 1); eq(badges[1].icon.shown, false)
     local x, y = a:At(badges[1])
-    eq(badges[1].dots[1].border.w, 10); eq(badges[1].dots[1].w, 8)
-    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10 + 5, "the dot covers the marker: " .. x .. " " .. y)
+    eq(badges[1].dots[1].border.w, 17); eq(badges[1].dots[1].w, 15)
+    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10 + 8.4, "the circle covers the marker: " .. x .. " " .. y)
     local text = a:Tooltip(badges[1])
     assert(text:find("You | In progress", 1, true) and text:find("2/8", 1, true) and text:find("Bo | In progress", 1, true) and text:find("5/8", 1, true), text)
     a.ns.SetShown(a:Member("Bo"), false); eq(#a:OpenMap(), 0, "toggle")
@@ -452,13 +452,36 @@ test("no marker covers another at any zoom level", function()
     end
 end)
 
-test("objective circles are 17 pixels wide and keep clear of other markers", function()
+test("circles of quests that are not shared are small and keep clear of other markers", function()
     local a = shared({}, { Quest(103, false, { 1, 8 }) })
     a.gamePins = { a:Marker(0.6, 0.1, 20, {}) }
     local pin = a:OpenMap()[1]
-    eq(pin.w + 2 * -pin.border.points[1][2], 17)
+    eq(pin.border.w, 10); eq(pin.disc.w, 8); eq(pin.w, 11, "area to hover over")
     local x, y = a:At(pin)
-    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 8.5, "overlap")
+    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 5, "overlap")
+end)
+
+test("a shared circle takes a free side of its marker, and shrinks when the quest is dropped", function()
+    local a = shared({ Quest(103, false, { 1, 8 }) }, { Quest(103, false, { 2, 8 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }), a:Marker(0.6, 0.1 + 20 / 668, 20, {}) } -- one right below
+    local badges = split(a:OpenMap())
+    local x, y = a:At(badges[1])
+    assert(x > 601.2 + 18 and math.abs(y - 66.8) < 0.1, "right side: " .. x .. " " .. y)
+    a.log = {}; a.gamePins = {}; a:Fire("QUEST_REMOVED"); wow.Run(3)
+    local none, markers = split(a:OpenMap())
+    eq(#none, 0); eq(#markers, 1); eq(markers[1].border.w, 10); eq(markers[1].border.shown, true)
+    for _, dot in ipairs(markers[1].dots) do eq(dot.shown, false) end
+end)
+
+test("several members on one shared quest sit side by side", function()
+    local a, b = client("Alex", { Quest(103, false, { 1, 8 }) }), client("Bo", { Quest(103, false, { 2, 8 }) })
+    local c = client("Cy", { Quest(103, false, { 3, 8 }) })
+    wow.SetParty(a, b, c); wow.Run(8)
+    a.ns.SetShown(a:Member("Bo"), true); a.ns.SetShown(a:Member("Cy"), true)
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap())
+    eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 2); eq(badges[1].w, 34)
+    eq(badges[1].dots[2].points[1][2] - badges[1].dots[1].points[1][2], 17)
 end)
 
 test("clicking shows the quest and changes nothing", function()
@@ -494,7 +517,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.4.1", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.4.2", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

@@ -1,5 +1,5 @@
 -- Draws the ticked party members' accepted quests on the world map. The local player's own quests already have
--- markers, from the game or Questie. A quest both players share only adds a colored dot to that marker,
+-- markers, from the game or Questie. A quest both players share only adds a colored circle to that marker,
 -- and every other marker moves aside rather than cover one.
 --
 -- The markers live on PartyMap's own frame. They are not map pins and not Questie icons, so neither
@@ -17,16 +17,17 @@ local NEAR_MARKER = 26          -- screen pixels within which an existing marker
 local ANCHOR_CHECK = 0.5        -- seconds between checks for moved or new existing markers
 local MAX_RADIUS = 14           -- the game's pin frames are larger than what they show
 local SLOW_DRAW = 5             -- milliseconds after which drawing takes breaks, as during a zoom
-local OUTLINE = 3               -- around an objective, outside its size
-local DOT = 10                  -- including its outline
-local BADGE_LEVEL = 2100        -- dots are small and must stay visible between Questie's icons
+-- Circles, including a one pixel outline. Shared quests are the ones to do together, so they stand out.
+local SHARED = 17               -- next to the player's own marker, one per party member on that quest
+local DOT = 10                  -- an objective of a quest the player does not share, and the dots of a group
+local BADGE_LEVEL = 2100        -- shared circles must stay visible between Questie's icons
 local FRAME_LEVEL = 2012        -- above the map, below Questie's icons (2016 and up)
 local MAX_TOOLTIP_QUESTS = 8
 local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 
 local KINDS = {
-    complete =  { order = 1, size = 18, icon = "Interface\\GossipFrame\\ActiveQuestIcon",    text = "Ready to turn in" },
-    objective = { order = 2, size = 11, text = "In progress" },
+    complete =  { order = 1, size = 18, radius = 12, icon = "Interface\\GossipFrame\\ActiveQuestIcon",    text = "Ready to turn in" },
+    objective = { order = 2, size = 11, radius = 6, text = "In progress" },
 }
 
 local layer
@@ -149,12 +150,12 @@ local function createPin()
     pin.border = pin:CreateTexture(nil, "BACKGROUND")
     pin.border:SetTexture(CIRCLE)
     pin.border:SetVertexColor(0, 0, 0, 0.9)
-    pin.border:SetPoint("TOPLEFT", -OUTLINE, OUTLINE)
-    pin.border:SetPoint("BOTTOMRIGHT", OUTLINE, -OUTLINE)
+    pin.border:SetPoint("CENTER")
+    pin.border:SetSize(DOT, DOT)
     pin.disc = pin:CreateTexture(nil, "BORDER")
     pin.disc:SetTexture(CIRCLE)
-    pin.disc:SetPoint("TOPLEFT", -2, 2)
-    pin.disc:SetPoint("BOTTOMRIGHT", 2, -2)
+    pin.disc:SetPoint("CENTER")
+    pin.disc:SetSize(DOT - 2, DOT - 2)
     pin.icon = pin:CreateTexture(nil, "ARTWORK")
     pin.icon:SetAllPoints()
     pin.icon:SetDesaturated(true) -- so it takes the player's color
@@ -174,23 +175,35 @@ local function setDot(pin, index, color)
     if not dot then
         dot = pin:CreateTexture(nil, "OVERLAY", nil, 1)
         dot:SetTexture(CIRCLE)
-        dot:SetSize(DOT - 2, DOT - 2)
         dot.border = pin:CreateTexture(nil, "OVERLAY", nil, 0)
         dot.border:SetTexture(CIRCLE)
         dot.border:SetVertexColor(0, 0, 0, 1)
-        dot.border:SetSize(DOT, DOT)
         dot.border:SetPoint("CENTER", dot)
         pin.dots[index] = dot
     end
+    local size = pin.isBadge and SHARED or DOT
+    dot:SetSize(size - 2, size - 2)
+    dot.border:SetSize(size, size)
     dot:ClearAllPoints()
-    local x = (index - (pin.dotCount + 1) / 2) * DOT
+    local x = (index - (pin.dotCount + 1) / 2) * size
     if pin.isBadge then dot:SetPoint("CENTER", x, 0) else dot:SetPoint("TOP", pin, "BOTTOM", x, 0) end
     dot.border:Show()
     dot:SetVertexColor(color[1], color[2], color[3], 1)
     dot:Show()
 end
 
--- A badge is only the row of dots, right below an existing marker for the same quest.
+local function getMembers(cluster)
+    local members, seen = {}, {}
+    for _, entry in ipairs(cluster.entries) do
+        if not seen[entry.member] then
+            seen[entry.member] = true
+            members[#members + 1] = entry.member
+        end
+    end
+    return members
+end
+
+-- A badge is only the row of circles, next to an existing marker for the same quest.
 local function showPin(cluster, scale, isBadge)
     usedPins = usedPins + 1
     local pin = pins[usedPins]
@@ -222,15 +235,9 @@ local function showPin(cluster, scale, isBadge)
     pin.border:SetShown(isObjective and not isBadge)
 
     -- With several players in one place, a row of dots shows whose quests they are.
-    local members, seen = {}, {}
-    for _, entry in ipairs(cluster.entries) do
-        if not seen[entry.member] then
-            seen[entry.member] = true
-            members[#members + 1] = entry.member
-        end
-    end
+    local members = getMembers(cluster)
     pin.dotCount = (isBadge or #members > 1) and #members or 0
-    if isBadge then pin:SetSize(#members * DOT + 2, DOT + 2) else pin:SetSize(kind.size, kind.size) end
+    if isBadge then pin:SetSize(#members * SHARED, SHARED) else pin:SetSize(kind.size, kind.size) end
     for i = 1, pin.dotCount do setDot(pin, i, members[i].color) end
     for i = pin.dotCount + 1, #pin.dots do
         pin.dots[i]:Hide()
@@ -483,6 +490,24 @@ local function newSpace(anchors, width, height)
         end
         return bestX, bestY
     end
+    -- Puts a row of shared circles directly next to a marker, on the first free side: below, right, left or above.
+    function space.Attach(x, y, markerRadius, count)
+        local radius, half = SHARED / 2, count * SHARED / 2
+        local down, across = markerRadius + radius, markerRadius + half
+        local best, bestX, bestY
+        for _, side in ipairs({ { 0, down }, { across, 0 }, { -across, 0 }, { 0, -down } }) do
+            local tryX, tryY = x + side[1], y + side[2]
+            if tryX >= half and tryY >= radius and tryX <= width - half and tryY <= height - radius then
+                local free = CELL
+                for i = 1, count do free = math.min(free, gap(tryX - half + (i - 0.5) * SHARED, tryY, radius)) end
+                if not best or free > best + 0.1 then best, bestX, bestY = free, tryX, tryY end
+                if best > -0.1 then break end -- it touches its own marker, so the gap is never more than zero
+            end
+        end
+        bestX, bestY = bestX or x, bestY or y + down
+        for i = 1, count do space.Add(bestX - half + (i - 0.5) * SHARED, bestY, radius) end
+        return bestX, bestY
+    end
     for _, anchor in ipairs(anchors) do space.Add(anchor.x, anchor.y, anchor.radius) end
     return space
 end
@@ -506,13 +531,12 @@ function Map.Draw()
         stats.existing = #anchors
         local space = newSpace(anchors, width, height)
         for _, item in ipairs(cluster(shared)) do
-            item.y = item.y + item.entries[1].radius + DOT / 2
-            space.Add(item.x, item.y, DOT / 2)
+            item.x, item.y = space.Attach(item.x, item.y, item.entries[1].radius, #getMembers(item))
             showPin(item, lastScale, true)
             stats.shared = stats.shared + 1
         end
         for _, item in ipairs(cluster(separate)) do
-            local radius = KINDS[item.entries[1].kind].size / 2 + OUTLINE
+            local radius = KINDS[item.entries[1].kind].radius
             local x, y = space.Find(item.x, item.y, radius)
             if x ~= item.x or y ~= item.y then stats.moved = stats.moved + 1 end
             item.x, item.y = x, y

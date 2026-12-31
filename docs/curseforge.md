@@ -22,9 +22,9 @@ The CurseForge app offers only files of type **Release** by default. Choose Beta
 Tick a party member in the small panel on the map, and their accepted quests appear in their own color:
 
 - **?** quests they can turn in
-- colored discs for objectives they still need
+- colored circles for objectives they still need
 
-If you share a quest, a small colored dot appears under your own marker. Hover to compare progress. Click a marker for the quest's details, even for quests you do not have.
+If you share a quest, a larger colored circle appears next to your own marker. Hover to compare progress. Click a marker for the quest's details, even for quests you do not have.
 
 **Everyone who wants to share quests needs PartyMap.** Nothing else is required. If you use Questie, its own markers stay as they are, and PartyMap's markers keep clear of them.
 

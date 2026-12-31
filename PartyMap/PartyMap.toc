@@ -2,9 +2,9 @@
 ## Title: PartyMap
 ## Notes: See your party's quests on the world map.
 ## Author: PartyMap contributors
-## Version: 0.1.1
+## Version: 0.2.0
 ## Category: Quests
-## Dependencies: Questie
+## OptionalDeps: Questie
 ## SavedVariables: PartyMapDB
 ## X-License: MIT
 

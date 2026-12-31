@@ -72,17 +72,10 @@ local function idList(ids)
     return #ids .. (#ids > 0 and " (" .. table.concat(shown, " ") .. (#ids > MAX_LISTED and " ..." or "") .. ")" or "")
 end
 
--- Which of these quests Questie places on the map.
-local function onMap(kind, quests, map)
-    local hbd, ids = ns.Module("HBD"), {}
-    for id in pairs(quests or {}) do
-        local points = ns.Quests.GetPoints(kind, id) or ns.Quests.Resolve(kind, id)
-        for _, point in ipairs(points) do
-            if hbd and hbd:GetZoneCoordinatesFromWorldInstance(point.x, point.y, point.instance, map) then
-                ids[#ids + 1] = id
-                break
-            end
-        end
+local function startsOn(quests, map)
+    local ids = {}
+    for id, point in pairs(quests) do
+        if point.map == map then ids[#ids + 1] = id end
     end
     return ids
 end
@@ -107,8 +100,10 @@ local function build(map)
         local version, build, _, interface = GetBuildInfo()
         add(("PartyMap %s, game %s build %s interface %s, %s"):format(ns.version, text(version), text(build), text(interface), GetLocale()))
         local metadata = C_AddOns and C_AddOns.GetAddOnMetadata
-        add(("Questie %s, QuestieDB %s, ready: %s"):format(metadata and text(metadata("Questie", "Version")) or "?",
+        add(("Questie (optional) %s, QuestieDB %s, ready: %s"):format(metadata and text(metadata("Questie", "Version")) or "?",
             metadata and text(metadata("QuestieDB", "Version")) or "?", tostring(ns.questieReady == true)))
+        -- The game's own quest guidance setting, which may decide what the functions below return.
+        add("questPOI: " .. text(C_CVar and ns.Try(C_CVar.GetCVar, "questPOI")))
     end)
     section("party", function()
         for _, member in ipairs(ns.Sync.members) do
@@ -120,7 +115,9 @@ local function build(map)
     end)
     section("map", function()
         local stats = ns.Map.stats
-        add(("draws %d, slowest %.1f ms, markers %d, still to look up %d"):format(stats.draws, stats.slowest, stats.pins, stats.unresolved))
+        add(("draws %d, slowest %.1f ms, markers %d"):format(stats.draws, stats.slowest, stats.pins))
+        local reads = ns.Quests.stats
+        add(("position reads %d of %d zones, slowest %.1f ms"):format(reads.scans, reads.zones, reads.slowest))
     end)
     local active, available = ns.Quests.GetActive() or {}, ns.Quests.GetAvailable() or {}
     section("own quests", function()
@@ -129,17 +126,21 @@ local function build(map)
             for i, objective in ipairs(quest.objectives) do
                 parts[i] = (objective.done and "+" or "") .. text(objective.have) .. "/" .. text(objective.need)
             end
+            for _, point in ipairs(quest.points) do
+                parts[#parts + 1] = ("@%d %.3f %.3f"):format(point.map, point.x, point.y)
+            end
+            if not quest.points[1] then parts[#parts + 1] = "no position" end
             add(("%d %s %s"):format(id, quest.ready and "ready" or "active", table.concat(parts, " ")))
         end
-        add("available everywhere, from Questie: " .. count(available))
+        add(("available: %d, of which from the game: %d"):format(count(available), count(ns.Quests.Scan().available)))
     end)
-    -- Can the game itself replace Questie? Compare both for one zone.
+    -- What the game returns for one zone, unfiltered.
     section("game quest data for map " .. text(map), function()
         if not map then
             add("no map")
             return
         end
-        add("Questie places here, available: " .. idList(onMap("available", available, map)))
+        add("available here: " .. idList(startsOn(available, map)))
         local lineApi, logApi = C_QuestLine or {}, C_QuestLog
         list(add, probe(add, "GetAvailableQuestLines", lineApi.GetAvailableQuestLines, map))
         list(add, probe(add, "GetForceVisibleQuests", lineApi.GetForceVisibleQuests, map))
@@ -152,7 +153,7 @@ local function build(map)
     end)
     section("errors", function()
         for _, err in ipairs(ns.errors) do add(("%dx %s\n%s"):format(err.count, err.text, err.stack)) end
-        if ns.lastError then add("Questie lookup: " .. ns.lastError) end
+        if ns.lastError then add("failed call: " .. ns.lastError) end
         if #ns.errors == 0 and not ns.lastError then add("none") end
     end)
     section("history", function()
@@ -213,7 +214,7 @@ SlashCmdList.PARTYMAP = ns.Guard(function(input)
         Report.Show()
         return
     end
-    ns.Print(("v%s, Questie %s"):format(ns.version, ns.questieReady and "ready" or "not ready"))
+    ns.Print(("v%s%s"):format(ns.version, ns.questieReady and ", with available quests from Questie" or ""))
     for _, member in ipairs(ns.Sync.members) do
         ns.Print(("%s: %s, %d active, %d available"):format(member.name, ns.Sync.StatusText(member),
             count(member.active), count(member.available)))

@@ -2,6 +2,14 @@
 -- It checks logic only. It cannot show that the real client accepts these calls or how they look.
 local wow = { now = 1000, clients = {}, wire = {} }
 
+local start, finish = { 1, 0.2, 0.2 }, { 1, 0.8, 0.8 }
+wow.places = {
+    [100] = { name = "Wolves", target = "Wolf slain", start = start, finish = finish, targets = { { 1, 0.4, 0.4 }, { 1, 0.6, 0.4 } } },
+    [101] = { name = "Delivery", target = "Parcel", start = start, finish = finish, targets = { { 1, 0.8, 0.8 } } },
+    [102] = { name = "Rats", target = "Rat slain", start = start, finish = finish, targets = { { 2, 0.5, 0.5 } } },
+    [103] = { name = "Boss", target = "Boss slain", start = start, finish = finish, targets = { { 1, 0.6, 0.1 } } },
+}
+
 local root = arg[0]:match("^(.*)/tests/[^/]*$") or "."
 
 ---------------------------------------------------------------------------
@@ -48,7 +56,7 @@ wow.SECRET = SECRET
 -- options: name, fullName, sender, questie (table of globals), log, available
 function wow.NewClient(options)
     local client = { options = options, name = options.name, events = {}, tickers = {}, prints = {},
-        log = options.log or {}, online = true, sentAt = {}, allowance = 10, allowanceAt = wow.now, errors = {} }
+        log = options.log or {}, offers = options.offers or {}, online = true, sentAt = {}, allowance = 10, allowanceAt = wow.now, errors = {} }
     local env = setmetatable({}, { __index = _G })
     client.env = env
     env._G = env
@@ -82,14 +90,36 @@ function wow.NewClient(options)
     env.GetBuildInfo = function() return "1.60.1", "71346", "", 16001 end
     env.C_QuestLine = {
         RequestQuestLinesForMap = function(map) client.requested = map end,
-        GetAvailableQuestLines = function() return { { questID = 33, x = 0.25, y = 0.5, questName = "Title" } } end,
+        GetAvailableQuestLines = function(map)
+            local list = {}
+            for id in pairs(client.offers) do
+                local place = wow.places[id].start
+                if place[1] == map then list[#list + 1] = { questID = id, x = place[2], y = place[3], questName = "Title" } end
+            end
+            return list
+        end,
     }
     env.C_Timer = { After = function(delay, fn) client.tickers[#client.tickers + 1] = { period = math.huge, at = wow.now + delay, fn = fn } end,
         NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
     env.SlashCmdList, env.SOUNDKIT, env.PlaySound = {}, { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }, function() end
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.prints[#client.prints + 1] = text end }
     env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 } }
-    env.C_Map = { GetMapInfo = function() return { mapType = client.mapType or 3 } end }
+    -- World 947 holds continent 1414, which holds zones 1 (its left half) and 2 (its right half).
+    local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 } }
+    env.C_Map = {
+        GetMapInfo = function(id) return maps[id] and { mapID = id, parentMapID = maps[id][1], mapType = maps[id][2] } end,
+        GetBestMapForUnit = function() return client.map end,
+        GetFallbackWorldMapID = function() return 947 end,
+        GetMapChildrenInfo = function(id, kind, deep)
+            assert(id == 947 and kind == 3 and deep)
+            return { { mapID = 1 }, { mapID = 2 } }
+        end,
+        GetMapRectOnMap = function(map, top)
+            if top == 1414 and map == 1 then return 0, 0.5, 0, 1 elseif top == 1414 and map == 2 then return 0.5, 1, 0, 1 end
+            return 0, 0, 0, 0
+        end,
+    }
+    env.C_CVar = { GetCVar = function() return "1" end }
     env.BackdropTemplateMixin = {}
     client.frames = {}
     env.CreateFrame = function(kind, name, parent)
@@ -122,15 +152,33 @@ function wow.NewClient(options)
         GetInfo = function(i) return client.log[i] end,
         IsComplete = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.complete or false end end return false end,
         ReadyForTurnIn = function() return nil end,
+        IsOnQuest = function(id) for _, q in ipairs(client.log) do if q.questID == id then return true end end return false end,
+        IsQuestFlaggedCompleted = function(id) return client.completed and client.completed[id] or false end,
+        GetTitleForQuestID = function(id) return wow.places[id] and wow.places[id].name end,
+        RequestLoadQuestByID = function(id) client.asked = id end,
+        -- As in the real game, the position moves to the turn-in once the quest is complete.
+        GetQuestsOnMap = function(map)
+            local list = {}
+            for _, q in ipairs(client.log) do
+                local place = wow.places[q.questID]
+                for _, at in ipairs(place and (q.complete and { place.finish } or place.targets) or {}) do
+                    if at[1] == map then list[#list + 1] = { questID = q.questID, mapID = map, x = at[2], y = at[3], inProgress = not q.complete } end
+                end
+            end
+            return list
+        end,
         IsFailed = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.failed or false end end return false end,
-        GetQuestObjectives = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.objectives end end end,
+        GetQuestObjectives = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.objectives end end
+            local place = wow.places[id] -- a quest that is not in this player's own log
+            return place and { { text = "0/8 " .. place.target, numFulfilled = 0, numRequired = 8, finished = false } } or {}
+        end,
     }
     -- The limits the real client applies: 255 bytes, a burst of 10, then one message per second.
     env.C_ChatInfo = {
         RegisterAddonMessagePrefix = function(prefix) assert(#prefix <= 16); client.prefix = prefix; return 0 end,
         SendAddonMessage = function(prefix, text, channel)
             assert(#text <= 255, "message too long: " .. #text)
-            assert(not text:find("[%z\1-\31]"), "control character in message")
+            assert(not text:find("[%z\1-\31|]"), "control character in message")
             if client.lockdown then return 11 end
             client.allowance = math.min(10, client.allowance + (wow.now - client.allowanceAt))
             client.allowanceAt = wow.now

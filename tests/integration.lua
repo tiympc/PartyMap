@@ -125,96 +125,55 @@ print("zones:", ZoneDB.Initialize())
 QuestieDB.QuestPointers = QuestieDB.QuestPointers or shared.QuestDB.GetAllIds(true)
 modules.QuestieCorrections.questNPCBlacklist = modules.QuestieCorrections.questNPCBlacklist or {}
 modules.QuestieCorrections.hiddenQuests = modules.QuestieCorrections.hiddenQuests or {}
-modules.HBD = {
-    GetWorldCoordinatesFromZone = function(_, x, y, map) return x * 1000, y * 1000, map end,
-    GetZoneCoordinatesFromWorldInstance = function(_, x, y, instance, map)
-        if instance == map and x >= 0 and x <= 1000 and y >= 0 and y <= 1000 then return x / 1000, y / 1000 end
-    end,
-}
-modules.MapIconVisibility = { IsWorldMapShown = function() return true end }
 
 ---------------------------------------------------------------------------
--- Every quest in the database resolves without an error, and most have a location.
+-- Every quest in the database resolves without an error, and most have a start.
 ---------------------------------------------------------------------------
-local function client(name, log, available)
+local function client(name, log, available, withQuestie)
     local own = setmetatable({}, { __index = modules })
     own.AvailableQuests = { __availableQuests = available or {} }
     local questie = setmetatable({ API = { RegisterOnReady = function(fn) fn() end } }, { __index = shared.Questie })
-    -- ns.Module insists on real tables, which a metatable lookup satisfies.
-    local c = wow.NewClient({ name = name, log = log, questie = { Questie = questie, QuestieLoader = { _modules = own }, bit = bit } })
+    local globals = withQuestie and { Questie = questie, QuestieLoader = { _modules = own }, bit = bit } or nil
+    local c = wow.NewClient({ name = name, log = log, questie = globals })
     c:Load()
     return c
 end
 
-local probe = client("Probe")
-local Quests, ns = probe.ns.Quests, probe.ns
-local total, errors, slowest = 0, 0, 0
-local stats = { available = 0, complete = 0, objective = 0 }
-local unused, questsWithObjectives, startedAt = 0, 0, os.clock()
+local probe = client("Probe", nil, nil, true)
+local total, errors, located, slowest, startedAt = 0, 0, 0, 0, os.clock()
 for id in pairs(QuestieDB.QuestPointers) do
     total = total + 1
     local before = os.clock()
-    ns.lastError = nil
-    if #Quests.Resolve("available", id) > 0 then stats.available = stats.available + 1 end
-    if #Quests.Resolve("complete", id) > 0 then stats.complete = stats.complete + 1 end
-    local quest = QuestieDB.GetQuest(id)
-    local found = false
-    for index = 0, #quest.ObjectiveData do
-        if #Quests.Resolve("objective", id, index) > 0 then found = true end
-        if index > 0 then assert(type(Quests.GetObjectiveName(id, index)) == "string") end
-    end
-    if #quest.ObjectiveData > 0 then
-        questsWithObjectives = questsWithObjectives + 1
-        if found then
-            stats.objective = stats.objective + 1
-        else
-            -- Tell missing data in Questie apart from data PartyMap failed to use.
-            local usable = false
-            for _, definition in ipairs(quest.ObjectiveData) do
-                local lookup = modules.QuestieQuest.private.objectiveSpawnListCallTable[definition.Type]
-                local list = definition.spawnList or lookup and lookup(definition.Id, { Coordinates = definition.Coordinates, Description = "" }, definition)
-                for _, target in pairs(list or {}) do
-                    for area, spawns in pairs(target.Spawns or {}) do
-                        if next(spawns) and (ZoneDB:GetUiMapIdByAreaId(area) or #(ZoneDB:GetDungeonLocation(area) or {}) > 0) then usable = true end
-                    end
-                end
-            end
-            unused = unused + (usable and 1 or 0)
-            if usable and unused <= 5 then print("  quest " .. id .. " has spawns PartyMap did not use") end
-        end
-    end
-    if ns.lastError then
+    probe.ns.lastError = nil
+    if probe.ns.Quests.FindStart(id) then located = located + 1 end
+    if probe.ns.lastError then
         errors = errors + 1
-        if errors <= 10 then print("  quest " .. id .. ": " .. ns.lastError) end
+        if errors <= 10 then print("  quest " .. id .. ": " .. probe.ns.lastError) end
     end
     slowest = math.max(slowest, os.clock() - before)
 end
 print(("%d quests, %d with errors, %.1f s in all, slowest %.0f ms"):format(total, errors, os.clock() - startedAt, slowest * 1000))
-print(("start located %d, turn-in located %d, objectives located %d of %d"):format(stats.available, stats.complete, stats.objective, questsWithObjectives))
-print(("quests without an objective location although Questie has one: %d"):format(unused))
+print(("start located: %d"):format(located))
 
 ---------------------------------------------------------------------------
--- Two clients with real Elwynn Forest quests.
+-- A player with Questie shares available Elwynn Forest quests with one who does not have it.
 ---------------------------------------------------------------------------
 wow.Reset()
-local KOBOLDS, GARRICK, WOLVES = 7, 6, 33 -- Kobold Camp Cleanup, Bounty on Garrick Padfoot, Wolves Across the Border
+local WOLVES, KOBOLDS = 33, 7 -- Wolves Across the Border, Kobold Camp Cleanup
 local a = client("Alex")
-local b = client("TheNos", { wow.Quest(KOBOLDS, false, { 4, 10 }), wow.Quest(GARRICK, true, { 1, 1, "item" }) }, { [WOLVES] = true })
+local b = client("TheNos", nil, { [WOLVES] = true, [KOBOLDS] = true }, true)
 wow.SetParty(a, b)
-wow.Run(6)
+wow.Run(8)
 a.map = ZoneDB:GetUiMapIdByAreaId(12)
 a.ns.SetShown(a:Member("TheNos"), true)
-local pins = a:OpenMap(400)
-print(("Elwynn Forest (map %s): %d markers"):format(tostring(a.map), #pins))
-local seen = {}
+local pins, found = a:OpenMap(), 0
 for _, pin in ipairs(pins) do
     for _, entry in ipairs(pin.entries) do
-        if not seen[entry.kind] then
-            seen[entry.kind] = true
-            print("--- " .. entry.kind .. " at " .. tostring(entry.place) .. ", icon " .. tostring(pin.icon.texture)); print(a:Tooltip(pin))
-        end
+        found = found + 1
+        print(("  quest %d at %.1f %.1f"):format(entry.questId, entry.x / 10.02, entry.y / 6.68))
     end
 end
-assert(errors == 0 and unused == 0 and #broken == 0 and seen.available and seen.complete and seen.objective, "integration failed")
-assert(not a.ns.lastError, a.ns.lastError)
+print(("Elwynn Forest (map %s): %d markers"):format(tostring(a.map), #pins))
+assert(errors == 0 and #broken == 0 and located > 5600 and found == 2, "integration failed")
+assert(not a.ns.lastError and not b.ns.lastError, a.ns.lastError or b.ns.lastError)
 print("integration passed")

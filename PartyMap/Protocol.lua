@@ -1,19 +1,20 @@
--- Wire format. Only numbers and separators are sent: never names, text or coordinates.
+-- Wire format. Only numbers and separators are sent: never names or text, and never where a player is.
 --
 --   H:<protocol>:<version>                     hello, please send me your quests
 --   B:<active seq>:<available seq>             heartbeat, lets others notice a lost message
 --   S:<A|V>:<seq>:<part>:<total>:<data>        one part of a full Active or aVailable snapshot
 --
--- Numbers in S are base 36. A snapshot always replaces the previous one of its kind.
+-- Numbers in S are base 36. Quest positions are a map ID and two digits each for x and y. A snapshot always replaces the previous one of its kind.
 local _, ns = ...
 local Protocol = {}
 ns.Protocol = Protocol
 
 Protocol.PREFIX = "PartyMap1"
-Protocol.VERSION = 1
+Protocol.VERSION = 2 -- 1 sent no positions
 
 local CHUNK = 220 -- the client limit is 255 bytes for the whole message
-local MAX_PARTS, MAX_ACTIVE, MAX_AVAILABLE, MAX_OBJECTIVES = 40, 100, 2500, 32
+local MAX_PARTS, MAX_ACTIVE, MAX_AVAILABLE, MAX_OBJECTIVES, MAX_POINTS = 40, 100, 900, 32, 6
+local GRID = 36 * 36 - 1 -- positions across a map
 local MAX_NUMBER = 99999999
 local DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
@@ -37,6 +38,21 @@ local function valid(n)
     return type(n) == "number" and n >= 0 and n <= MAX_NUMBER and n % 1 == 0
 end
 
+local function encodePosition(point)
+    local text = ""
+    for _, value in ipairs({ point.x, point.y }) do
+        local digits = encodeNumber(math.floor(math.max(0, math.min(1, value)) * GRID + 0.5))
+        text = text .. (#digits < 2 and "0" or "") .. digits
+    end
+    return text
+end
+
+local function decodePosition(map, text)
+    local x, y = text:match("^([0-9a-z][0-9a-z])([0-9a-z][0-9a-z])$")
+    if not map or map == 0 or not x then return nil end
+    return { map = map, x = tonumber(x, 36) / GRID, y = tonumber(y, 36) / GRID }
+end
+
 local function sortedIds(quests, limit)
     local ids = {}
     for id in pairs(quests) do
@@ -47,8 +63,9 @@ local function sortedIds(quests, limit)
     return ids
 end
 
--- quests[id] = { ready = boolean, objectives = { { have, need, done }, ... } }
+-- quests[id] = { ready = boolean, objectives = { { have, need, done }, ... }, points = { point, ... } }
 -- Each objective is have/need, or "-" for one without a counter. A leading "+" marks it finished.
+-- Each point follows as "@", the map and the position.
 function Protocol.EncodeActive(quests)
     local records = {}
     for _, id in ipairs(sortedIds(quests, MAX_ACTIVE)) do
@@ -61,7 +78,11 @@ function Protocol.EncodeActive(quests)
             end
             objectives[i] = (objective.done and "+" or "") .. count
         end
-        records[#records + 1] = encodeNumber(id) .. (quest.ready and "!" or ".") .. table.concat(objectives, ",")
+        local points = ""
+        for i = 1, math.min(#quest.points, MAX_POINTS) do
+            points = points .. "@" .. encodeNumber(quest.points[i].map) .. encodePosition(quest.points[i])
+        end
+        records[#records + 1] = encodeNumber(id) .. (quest.ready and "!" or ".") .. table.concat(objectives, ",") .. points
     end
     return table.concat(records, ";")
 end
@@ -70,7 +91,8 @@ function Protocol.DecodeActive(data)
     local quests, size = {}, 0
     if data == "" then return quests end
     for record in (data .. ";"):gmatch("([^;]*);") do
-        local id, ready, rest = record:match("^([0-9a-z]+)([!.])(.*)$")
+        local id, ready, rest = record:match("^([0-9a-z]+)([!.])([^@]*)")
+        local places, points = record:match("@.*$") or "", {}
         id, size = decodeNumber(id), size + 1
         if not id or id == 0 or size > MAX_ACTIVE then return nil end
         local objectives = {}
@@ -87,31 +109,53 @@ function Protocol.DecodeActive(data)
                 objectives[#objectives + 1] = objective
             end
         end
-        quests[id] = { ready = ready == "!", objectives = objectives }
+        for place in places:gmatch("@([^@]*)") do
+            local map, position = place:match("^(%w+)(%w%w%w%w)$")
+            local point = map and decodePosition(decodeNumber(map), position)
+            if not point or #points >= MAX_POINTS then return nil end
+            points[#points + 1] = point
+        end
+        quests[id] = { ready = ready == "!", objectives = objectives, points = points }
     end
     return quests
 end
 
--- quests[id] = true. Sorted IDs are sent as differences, which are mostly one or two digits.
+-- quests[id] = point. Grouped as <map>:<quest>,<quest>;<map>:... Each quest is the difference from the
+-- previous ID in its group, mostly one or two digits, followed by the position.
 function Protocol.EncodeAvailable(quests)
-    local fields, previous = {}, 0
-    for i, id in ipairs(sortedIds(quests, MAX_AVAILABLE)) do
-        fields[i] = encodeNumber(id - previous)
-        previous = id
+    local maps, groups = {}, {}
+    for _, id in ipairs(sortedIds(quests, MAX_AVAILABLE)) do
+        local map = quests[id].map
+        if not groups[map] then
+            groups[map] = { previous = 0 }
+            maps[#maps + 1] = map
+        end
+        local group = groups[map]
+        group[#group + 1] = encodeNumber(id - group.previous) .. encodePosition(quests[id])
+        group.previous = id
     end
-    return table.concat(fields, ",")
+    table.sort(maps)
+    for i, map in ipairs(maps) do maps[i] = encodeNumber(map) .. ":" .. table.concat(groups[map], ",") end
+    return table.concat(maps, ";")
 end
 
 function Protocol.DecodeAvailable(data)
-    local quests, size, id = {}, 0, 0
+    local quests, size = {}, 0
     if data == "" then return quests end
-    for field in (data .. ","):gmatch("([^,]*),") do
-        local step = decodeNumber(field)
-        size = size + 1
-        if not step or step == 0 or size > MAX_AVAILABLE then return nil end
-        id = id + step
-        if id > MAX_NUMBER then return nil end
-        quests[id] = true
+    for group in (data .. ";"):gmatch("([^;]*);") do
+        local map, fields = group:match("^(%w+):(.+)$")
+        map = decodeNumber(map)
+        if not map then return nil end
+        local id = 0
+        for field in (fields .. ","):gmatch("([^,]*),") do
+            local step, position = field:match("^(%w+)(%w%w%w%w)$")
+            step, size = decodeNumber(step), size + 1
+            local point = step and decodePosition(map, position)
+            if not point or step == 0 or size > MAX_AVAILABLE then return nil end
+            id = id + step
+            if id > MAX_NUMBER then return nil end
+            quests[id] = point
+        end
     end
     return quests
 end

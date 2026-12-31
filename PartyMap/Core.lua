@@ -1,7 +1,7 @@
 -- PartyMap: see your party's quests on the world map.
 local ADDON, ns = ...
 
-ns.version = "0.1.1"
+ns.version = "0.2.0"
 
 -- Slot 1 is always the local player. The others stay with a member for the whole party session.
 ns.COLORS = {
@@ -17,14 +17,14 @@ function ns.IsSecret(value)
     return (issecretvalue and issecretvalue(value)) and true or false
 end
 
--- Reads Questie's internal modules without ImportModule, which would create missing ones.
+-- Questie is optional. Reads Questie's internal modules without ImportModule, which would create missing ones.
 function ns.Module(name)
     local modules = QuestieLoader and QuestieLoader._modules
     local module = type(modules) == "table" and modules[name]
     return type(module) == "table" and module or nil
 end
 
--- Calls into Questie internals can break when Questie updates. Fail to nil and remember why.
+-- Calls into the game or Questie that may fail. Fail to nil and remember why.
 function ns.Try(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, a, b, c = pcall(fn, ...)
@@ -113,9 +113,6 @@ ns.On("PLAYER_LOGIN", function()
             ns.questieReady = true
             ns.Log("Questie ready")
             ns.Sync.QuestsChanged()
-            ns.Refresh()
         end)
-    else
-        ns.Print("this version of Questie is not supported. Please update Questie.")
     end
 end)

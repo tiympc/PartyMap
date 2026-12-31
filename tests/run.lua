@@ -16,11 +16,12 @@ end
 local function eq(actual, expected, what)
     if actual ~= expected then error(("%s: expected %s, got %s"):format(what or "value", tostring(expected), tostring(actual)), 2) end
 end
-local function client(name, log, available, options)
+-- Clients have no Questie unless options.withQuestie lists the quests it calls available.
+local function client(name, log, offers, options)
     options = options or {}
-    options.name, options.log = name, log
+    options.name, options.log, options.offers = name, log, offers
     local modules, profile
-    options.questie, modules, profile = mock(available)
+    if options.withQuestie then options.questie, modules, profile = mock(options.withQuestie) end
     local c = wow.NewClient(options)
     c.modules, c.profile = modules, profile
     c:Load()
@@ -43,21 +44,24 @@ end
 
 test("protocol round trip", function()
     local P = client("Alex").ns.Protocol
-    local quests = { [1] = { ready = false, objectives = { { have = 3, need = 8 }, { done = true }, { have = 5, need = 5, done = true } } },
-        [94000] = { ready = true, objectives = {} } }
+    local spot = { map = 1429, x = 0.4213, y = 0 }
+    local quests = { [1] = { ready = false, points = { spot, { map = 947, x = 1, y = 0.5 } }, objectives = { { have = 3, need = 8 }, { done = true }, { have = 5, need = 5, done = true } } },
+        [94000] = { ready = true, objectives = {}, points = {} } }
     local decoded = P.DecodeActive(P.EncodeActive(quests))
     eq(count(decoded), 2); eq(decoded[1].objectives[1].have, 3); eq(decoded[1].objectives[1].need, 8)
     eq(decoded[1].objectives[2].need, nil); eq(decoded[1].objectives[2].done, true); eq(decoded[1].objectives[3].done, true)
     eq(decoded[94000].ready, true); eq(#decoded[94000].objectives, 0)
+    local function near(a, b) assert(a.map == b.map and math.abs(a.x - b.x) < 0.0005 and math.abs(a.y - b.y) < 0.0005, "position") end
+    eq(#decoded[1].points, 2); near(decoded[1].points[1], spot); near(decoded[1].points[2], quests[1].points[2]); eq(#decoded[94000].points, 0)
     eq(count(P.DecodeActive("")), 0); eq(count(P.DecodeAvailable("")), 0)
     local many = {}
     math.randomseed(1)
-    for _ = 1, 800 do many[math.random(1, 95000)] = true end
+    for _ = 1, 800 do many[math.random(1, 95000)] = { map = math.random(1411, 1460), x = math.random(), y = math.random() } end
     local parts = P.Split("V", 5, P.EncodeAvailable(many))
     local data = ""
     for i, text in ipairs(parts) do assert(#text <= 255); local m = P.Parse(text); eq(m.part, i); data = data .. m.data end
     local back = P.DecodeAvailable(data)
-    for id in pairs(many) do assert(back[id]) end
+    for id, point in pairs(many) do near(back[id], point) end
     eq(count(back), count(many))
 end)
 
@@ -66,8 +70,8 @@ test("malformed messages are rejected", function()
     for _, text in ipairs({ "", "X", "S:", "S:A:1:2:1:", "S:A:1:0:1:", "S:Q:1:1:1:", "S:A:1:1:zzz:", "H:x:1", "H:1:|cffff0000", "B:1", "S:A:-1:1:1:" }) do
         eq(P.Parse(text), nil, text)
     end
-    for _, data in ipairs({ "x", ";", "1", "0.", "1.3/", "1.a", "1.3/8,", "zzzzzzz.", "1.\n" }) do eq(P.DecodeActive(data), nil, data) end
-    for _, data in ipairs({ ",", "0", "-1", "1,,2", "zzzzzz,zzzzzz" }) do eq(P.DecodeAvailable(data), nil, data) end
+    for _, data in ipairs({ "x", ";", "1", "0.", "1.3/", "1.a", "1.3/8,", "zzzzzzz.", "1.\n", "1.@", "1.@1zz", "1.@0zzzz", "1.@1zz-z" }) do eq(P.DecodeActive(data), nil, data) end
+    for _, data in ipairs({ ",", "0", "1:", ":1zzzz", "1:0zzzz", "1:zzzz", "1:1zzzz,", "1:1zz_z", "0:1zzzz", "1:zzzzzzzzzz,zzzzzzzzzz" }) do eq(P.DecodeAvailable(data), nil, data) end
 end)
 
 test("two clients synchronize; members are off by default", function()
@@ -84,7 +88,7 @@ test("toggle shows and hides markers in the member's color", function()
     a.ns.SetShown(nos, true)
     local pins = a:OpenMap()
     local k = kinds(pins)
-    eq(k.complete, 1); eq(k.available, 1); assert(k.objective >= 1 and k.objective < 60, "objective pins " .. k.objective)
+    eq(k.complete, 1); eq(k.available, 1); eq(k.objective, 2)
     for _, pin in ipairs(pins) do
         local tinted = pin.entries[1].kind == "objective" and pin.disc or pin.icon
         eq(tinted.color[3], 1, "blue")
@@ -99,7 +103,7 @@ test("tooltip has quest, member, status and progress", function()
     for _, pin in ipairs(a:OpenMap()) do
         local text, kind = a:Tooltip(pin), pin.entries[1].kind
         assert(text:find("TheNos", 1, true))
-        if kind == "objective" then assert(text:find("Wolves", 1, true) and text:find("3/8", 1, true) and text:find("In progress", 1, true), text) end
+        if kind == "objective" then assert(text:find("Wolves", 1, true) and text:find("Wolf slain | 3/8", 1, true) and text:find("In progress", 1, true), text) end
         if kind == "complete" then assert(text:find("Delivery", 1, true) and text:find("Ready to turn in", 1, true), text) end
         if kind == "available" then assert(text:find("Boss", 1, true) and text:find("Available", 1, true), text) end
     end
@@ -115,7 +119,7 @@ test("progress, accept, complete, turn-in and abandon propagate", function()
     eq(nos.active[100].ready, true)
     table.remove(b.log, 1); b:Fire("QUEST_TURNED_IN"); wow.Run(2)
     eq(nos.active[100], nil)
-    b.modules.AvailableQuests.__availableQuests[103] = nil
+    b.offers[103] = nil
     b.log[#b.log + 1] = Quest(103, false, { 0, 1 }); b:Fire("QUEST_ACCEPTED"); wow.Run(2)
     eq(nos.active[103].ready, false); eq(count(nos.available), 0)
     b.log = {}; b:Fire("QUEST_REMOVED"); wow.Run(2)
@@ -124,11 +128,13 @@ end)
 
 test("a level-up shares new available quests without any quest event", function()
     local a, b = pair()
-    b.modules.AvailableQuests.__availableQuests[102] = true
+    b.offers[102] = true
     b:Fire("PLAYER_LEVEL_UP"); wow.Run(3)
-    eq(a:Member("TheNos").available[102], true)
-    b.modules.AvailableQuests.__availableQuests[101] = true; wow.Run(5)
-    eq(a:Member("TheNos").available[101], true, "found by polling")
+    assert(a:Member("TheNos").available[102])
+    b.offers[100] = true; wow.Run(20)
+    eq(a:Member("TheNos").available[100], nil, "a quest in the log is not available")
+    b.completed = { [102] = true }; wow.Run(20)
+    eq(a:Member("TheNos").available[102], nil, "found by polling")
 end)
 
 test("leaving removes the member and their markers", function()
@@ -229,7 +235,7 @@ end)
 test("five players: distinct stable colors, no throttling", function()
     local list = {}
     local big = {}
-    for i = 1, 400 do big[1000 + i * 7] = true end
+    for i = 1, 400 do big[1000 + i * 7] = true; wow.places[1000 + i * 7] = { start = { 1, i / 400, 0.5 } } end
     for i, name in ipairs({ "A", "B", "C", "D", "E" }) do list[i] = client(name, { Quest(100, false, { i, 8 }) }, big) end
     wow.SetParty(table.unpack(list)); wow.Run(40)
     local a, seen = list[1], {}
@@ -258,21 +264,62 @@ test("quests in one place share a marker and show every member", function()
     pins = a:OpenMap(); eq(#pins, 1); eq(pins[1].dotCount, 0)
 end)
 
-test("dungeon targets point at the entrance", function()
-    local a = client("Alex")
-    local b = client("Bo", { Quest(103, false, { 0, 1 }) })
-    wow.SetParty(a, b); wow.Run(6); a.ns.SetShown(a:Member("Bo"), true)
-    local pins = a:OpenMap()
-    eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), math.floor(1002 * 0.6) + 5)
-end)
-
-test("the local checkbox drives Questie's own icon switch", function()
-    local a = pair()
+test("the local checkbox marks your own quests, also outside a party", function()
+    local a = client("Alex", { Quest(100, false, { 3, 8 }) }, { [103] = true })
+    wow.Run(5); eq(#a:OpenMap(), 0)
     local row
     for _, frame in ipairs(a.frames) do if frame.member and frame.member.isSelf then row = frame end end
-    eq(row.check.shown, true); row.scripts.OnClick(row)
-    eq(a.profile.enableMapIcons, false); eq(row.check.shown, false)
-    row.scripts.OnClick(row); eq(a.profile.enableMapIcons, true)
+    eq(row.check.shown, false); row.scripts.OnClick(row); eq(row.check.shown, true)
+    local pins = a:OpenMap(); eq(kinds(pins).objective, 2); eq(kinds(pins).available, 1); eq(pins[1].entries[1].member.color.name, "Yellow")
+    eq(wow.total, 0, "messages while alone")
+end)
+
+test("markers appear on their own zone and on the continent, not on other zones", function()
+    local b = pair() -- Alex, whose quest 102 is in zone 2
+    local a = wow.clients[2]
+    a.ns.SetShown(a:Member("Alex"), true)
+    eq(#a:OpenMap(), 0)
+    a.map = 2; local pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), 501 + 5)
+    a.map = 1414; pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), math.floor(1002 * 0.75) + 5)
+    assert(b.ns.version)
+end)
+
+test("Questie is optional and adds only its player's own available quests", function()
+    local a = client("Alex")
+    local b = client("Bo", {}, {}, { withQuestie = { [103] = true, [100] = true } })
+    wow.SetParty(a, b); wow.Run(8)
+    local list = a:Member("Bo").available
+    eq(count(list), 2); eq(list[103].map, 1); assert(math.abs(list[103].x - 0.2) < 0.001)
+    eq(count(b:Member("Alex").available), 0)
+    a.ns.SetShown(a:Member("Bo"), true); eq(#a:OpenMap(), 1)
+    eq(b.profile.enableMapIcons, true, "Questie's settings are untouched"); eq(b.ns.lastError, nil)
+end)
+
+test("an unusual Questie never breaks the native data", function()
+    local b = client("Bo", { Quest(100, false, { 1, 8 }) }, { [103] = true }, { withQuestie = { [101] = true } })
+    b.modules.QuestieDB.GetQuest = nil; b:Load(); wow.Run(6)
+    eq(count(b.ns.Sync.members[1].active), 1); assert(b.ns.Sync.members[1].available[103]); eq(#b.errors, 0)
+end)
+
+test("quests without a position still sync, and unknown text is requested", function()
+    local a = client("Alex")
+    local b = client("Bo", { Quest(777, false, { 1, 8 }) })
+    wow.SetParty(a, b); wow.Run(6)
+    eq(#a:Member("Bo").active[777].points, 0)
+    a.ns.SetShown(a:Member("Bo"), true); eq(#a:OpenMap(), 0)
+    eq(a.ns.Quests.GetName(777), "Quest 777"); eq(a.asked, 777); eq(a.ns.Quests.GetObjectiveName(777, 2), "Objective 2")
+end)
+
+test("an older PartyMap is named as the problem", function()
+    local a = pair()
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "H:1:0.1.1", "PARTY", "TheNos")
+    eq(a.ns.Sync.GetStatus(a:Member("TheNos")), "incompatible")
+end)
+
+test("a missing name at login is retried", function()
+    local a = wow.NewClient({ name = "Alex", log = { Quest(100, false, { 1, 8 }) } })
+    a.secret = true; a:Load(); wow.Run(5); eq(#a.ns.Sync.members, 0)
+    a.secret = false; wow.Run(5); eq(count(a.ns.Sync.members[1].active), 1)
 end)
 
 test("loading screens and failed quests are not shared as changes", function()
@@ -299,12 +346,12 @@ test("status command runs", function()
 end)
 
 test("report covers versions, party and game quest data, without names", function()
-    local a = pair()
+    local a = pair(); a.offers[103] = true; wow.Run(20)
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.1", "Blue: synced, shown true, 2 active, 1 available", "102 active 1/5",
-        "GetAvailableQuestLines: 1 results", "questID=33", "x=0.250", "GetForceVisibleQuests: function missing", "Blue member: synced" }) do
+    for _, part in ipairs({ "PartyMap 0.2.0", "Blue: synced, shown true, 2 active, 1 available", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+        "available: 1, of which from the game: 1", "GetAvailableQuestLines: 1 results", "questID=103", "x=0.200", "GetForceVisibleQuests: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end
     for _, private in ipairs({ "Alex", "TheNos", "section failed" }) do assert(not report:find(private, 1, true), private .. " in\n" .. report) end

@@ -1,18 +1,102 @@
--- Reads the local player's quests, and turns quest IDs into map positions with Questie's database.
+-- Reads the local player's quests and where they are, from the game itself.
+-- A point is { map = uiMapID, x = 0..1, y = 0..1 }. Points travel with the quests, so a player only
+-- needs PartyMap to see everyone else's.
 local _, ns = ...
 local Quests = {}
 ns.Quests = Quests
 
-local MAX_POINTS = 60 -- per quest starter, turn-in or objective; evenly thinned beyond this
-
----------------------------------------------------------------------------
--- The local player's quests
----------------------------------------------------------------------------
+local SCAN_AGE = 15        -- seconds before positions are read again without any event
+local SCAN_GAP = 1         -- seconds between two reads, however many events arrive
+local LOOKUP_BUDGET = 5    -- milliseconds per call for reading Questie's database
 
 local function plain(value)
     if ns.IsSecret(value) then return nil end
     return value
 end
+
+---------------------------------------------------------------------------
+-- Positions from the game
+---------------------------------------------------------------------------
+
+local zones
+local scan, outdated = { active = {}, available = {}, at = -math.huge }, true
+Quests.stats = { scans = 0, slowest = 0, zones = 0 }
+
+-- Every zone below the world map. The list never changes, so it is read once.
+local function getZones()
+    if zones then return zones end
+    local root = plain(ns.Try(C_Map.GetBestMapForUnit, "player")) or plain(ns.Try(C_Map.GetFallbackWorldMapID))
+    for _ = 1, 10 do
+        local info = root and ns.Try(C_Map.GetMapInfo, root)
+        if not info or not info.parentMapID or info.parentMapID == 0 then break end
+        root = info.parentMapID
+    end
+    local children = root and ns.Try(C_Map.GetMapChildrenInfo, root, Enum.UIMapType.Zone, true)
+    if type(children) ~= "table" or not children[1] then return {} end
+    zones = {}
+    for _, info in ipairs(children) do zones[#zones + 1] = info.mapID end
+    Quests.stats.zones = #zones
+    return zones
+end
+
+local function toPoint(map, entry)
+    local x, y = plain(entry.x), plain(entry.y)
+    if type(x) ~= "number" or type(y) ~= "number" or x < 0 or x > 1 or y < 0 or y > 1 then return nil end
+    if x == 0 and y == 0 then return nil end -- the game's way of saying it has no position
+    return { map = map, x = x, y = y }
+end
+
+local function offered(id)
+    return id and not plain(ns.Try(C_QuestLog.IsOnQuest, id)) and not plain(ns.Try(C_QuestLog.IsQuestFlaggedCompleted, id))
+end
+
+-- Reads all zones at once. Anything the game marks as a quest start is available to this player.
+function Quests.Scan()
+    if GetTime() - scan.at < (outdated and SCAN_GAP or SCAN_AGE) then return scan end
+    outdated = false
+    local started = debugprofilestop()
+    local active, available = {}, {}
+    for _, map in ipairs(getZones()) do
+        for _, entry in ipairs(ns.Try(C_QuestLog.GetQuestsOnMap, map) or {}) do
+            local id, point = plain(entry.questID), toPoint(map, entry)
+            -- A zone can also list quests of its neighbors. Each is read from its own zone.
+            if id and point and (not entry.mapID or entry.mapID == map) then
+                if entry.isQuestStart then
+                    if offered(id) then available[id] = available[id] or point end
+                elseif not entry.isMapIndicatorQuest then
+                    active[id] = active[id] or {}
+                    table.insert(active[id], point)
+                end
+            end
+        end
+        for _, entry in ipairs(C_QuestLine and ns.Try(C_QuestLine.GetAvailableQuestLines, map) or {}) do
+            local id, point = plain(entry.questID), toPoint(map, entry)
+            if point and not entry.isHidden and not entry.inProgress and offered(id) then
+                available[id] = available[id] or point
+            end
+        end
+    end
+    scan = { active = active, available = available, at = GetTime() }
+    local stats = Quests.stats
+    stats.scans, stats.slowest = stats.scans + 1, math.max(stats.slowest, debugprofilestop() - started)
+    return scan
+end
+
+function Quests.Invalidate()
+    outdated = true
+end
+
+-- The game loads a zone's available quests only on request, and answers with QUESTLINE_UPDATE.
+local requested = {}
+function Quests.RequestMap(map)
+    if not map or requested[map] or not C_QuestLine then return end
+    requested[map] = true
+    ns.Try(C_QuestLine.RequestQuestLinesForMap, map)
+end
+
+---------------------------------------------------------------------------
+-- The local player's quests
+---------------------------------------------------------------------------
 
 -- During a loading screen the client reports every quest without objectives, which looks like ready.
 local loading = false
@@ -46,200 +130,121 @@ function Quests.GetActive()
                 end
             end
             -- Talk-to quests have no objectives and are ready as soon as they are accepted.
-            quests[id] = { ready = ready or #rows == 0, objectives = objectives }
+            quests[id] = { ready = ready or #rows == 0, objectives = objectives, points = Quests.Scan().active[id] or {} }
         end
     end
     return quests
 end
 
--- Questie works this out from the player's own level, class, reputation and completed quests.
--- It is therefore confirmed data when a party member sends it. PartyMap never guesses for others.
-function Quests.GetAvailable()
+-- Questie's own list of quests this player can pick up. Nil without Questie.
+local function questieAvailable()
     if not ns.questieReady then return nil end
     local module = ns.Module("AvailableQuests")
     local source = module and module.__availableQuests
-    local quests = {}
-    if type(source) == "table" then
-        for id, isAvailable in pairs(source) do
-            if isAvailable then quests[id] = true end
-        end
-        return quests
-    end
-    -- Fall back to the icons Questie has drawn.
-    local map = ns.Module("QuestieMap")
-    if not map or type(map.questIdFrames) ~= "table" then return nil end
-    for id, frames in pairs(map.questIdFrames) do
-        for _, name in pairs(frames) do
-            local frame = _G[name]
-            if frame and frame.data and frame.data.Type == "available" then
-                quests[id] = true
-                break
-            end
-        end
-    end
-    return quests
+    return type(source) == "table" and source or nil
 end
 
----------------------------------------------------------------------------
--- Positions
----------------------------------------------------------------------------
-
-local function addPoint(points, area, x, y, name, icon)
-    local zones, hbd = ns.Module("ZoneDB"), ns.Module("HBD")
-    local map = zones:GetUiMapIdByAreaId(area)
+local function pointInArea(area, spawn)
+    local zoneDB = ns.Module("ZoneDB")
+    if spawn[1] == -1 or spawn[2] == -1 then -- inside a dungeon: use its entrance
+        local entrance = (zoneDB:GetDungeonLocation(area) or {})[1]
+        if not entrance then return nil end
+        area, spawn = entrance[1], { entrance[2], entrance[3] }
+    end
+    local map = zoneDB:GetUiMapIdByAreaId(area)
     if not map then
-        local parent = zones:GetParentZoneId(area)
-        map = parent and zones:GetUiMapIdByAreaId(parent)
+        local parent = zoneDB:GetParentZoneId(area)
+        map = parent and zoneDB:GetUiMapIdByAreaId(parent)
     end
-    if not map then return end
-    local worldX, worldY, instance = hbd:GetWorldCoordinatesFromZone(x / 100, y / 100, map)
-    if worldX then
-        points[#points + 1] = { x = worldX, y = worldY, instance = instance, name = name, icon = icon }
-    end
+    return map and toPoint(map, { x = spawn[1] / 100, y = spawn[2] / 100 })
 end
 
-local function addSpawns(points, spawns, waypoints, name, icon)
-    local zones = ns.Module("ZoneDB")
-    local before = #points
-    for area, list in pairs(spawns or {}) do
-        for _, spawn in pairs(list) do
-            if spawn[1] == -1 or spawn[2] == -1 then
-                -- Inside a dungeon. Point at its entrance.
-                for _, entrance in ipairs(zones:GetDungeonLocation(area) or {}) do
-                    addPoint(points, entrance[1], entrance[2], entrance[3], name, icon)
-                end
-                break
-            end
-            addPoint(points, area, spawn[1], spawn[2], name, icon)
+local function firstPoint(getter, ids)
+    local db, fallback = ns.Module("QuestieDB"), nil
+    for _, id in ipairs(ids or {}) do
+        local source = db[getter](db, id)
+        local point
+        for area, spawns in pairs(source and source.spawns or {}) do
+            point = spawns[1] and pointInArea(area, spawns[1])
+            if point then break end
         end
-    end
-    if #points == before then
-        -- Patrols without a fixed spawn.
-        for area, paths in pairs(waypoints or {}) do
+        for area, paths in pairs(not point and source and source.waypoints or {}) do -- patrols without a fixed spawn
             local first = paths[1] and paths[1][1]
-            if first and type(first[1]) == "number" and first[1] >= 0 then
-                addPoint(points, area, first[1], first[2], name, icon)
+            point = first and type(first[1]) == "number" and first[1] >= 0 and pointInArea(area, first)
+            if point then break end
+        end
+        if point then
+            -- As Questie does, prefer friendly NPCs but never hide the only one.
+            if getter ~= "GetNPC" or db.IsFriendlyToPlayer(source.friendlyToFaction) then return point end
+            fallback = fallback or point
+        end
+    end
+    return fallback
+end
+
+local starts = {} -- quest ID -> point, or false when Questie has no location
+
+function Quests.FindStart(id)
+    if starts[id] == nil then
+        starts[id] = ns.Try(function()
+            local db = ns.Module("QuestieDB")
+            local quest = db.GetQuest(id)
+            if not quest then return nil end
+            local point = firstPoint("GetNPC", quest.Starts.NPC) or firstPoint("GetObject", quest.Starts.GameObject)
+            for _, itemId in ipairs(not point and quest.Starts.Item or {}) do
+                local item = db:GetItem(itemId)
+                point = item and (firstPoint("GetNPC", item.npcDrops) or firstPoint("GetNPC", item.vendors)
+                    or firstPoint("GetObject", item.objectDrops))
+                if point then break end
             end
+            return point
+        end) or false
+    end
+    return starts[id]
+end
+
+-- quests[id] = point. Only quests that the game, or this player's own Questie, reports as available
+-- to this player. PartyMap never works out what someone else could pick up.
+-- Returns nil, true while there is more of Questie's database to read.
+function Quests.GetAvailable()
+    if loading then return nil end
+    local quests, started = {}, debugprofilestop()
+    for id, isAvailable in pairs(questieAvailable() or {}) do
+        if isAvailable then
+            if starts[id] == nil and debugprofilestop() - started > LOOKUP_BUDGET then return nil, true end
+            quests[id] = Quests.FindStart(id) or nil
         end
     end
-end
-
-local function addNPCs(points, ids)
-    local db = ns.Module("QuestieDB")
-    local all, friendly = {}, {}
-    for _, id in ipairs(ids or {}) do
-        local npc = db:GetNPC(id)
-        if npc then
-            all[#all + 1] = npc
-            if db.IsFriendlyToPlayer(npc.friendlyToFaction) then friendly[#friendly + 1] = npc end
-        end
-    end
-    -- As Questie does, prefer friendly NPCs but never hide the only one.
-    for _, npc in ipairs(#friendly > 0 and friendly or all) do
-        addSpawns(points, npc.spawns, npc.waypoints, npc.name)
-    end
-end
-
-local function addObjects(points, ids)
-    local db = ns.Module("QuestieDB")
-    for _, id in ipairs(ids or {}) do
-        local object = db:GetObject(id)
-        if object then addSpawns(points, object.spawns, nil, object.name) end
-    end
-end
-
-local function thin(points)
-    if #points <= MAX_POINTS then return points end
-    local result, step = {}, #points / MAX_POINTS
-    for i = 0, MAX_POINTS - 1 do result[#result + 1] = points[math.floor(i * step) + 1] end
-    return result
-end
-
-local resolvers = {}
-
-function resolvers.available(quest)
-    local db, points = ns.Module("QuestieDB"), {}
-    addNPCs(points, quest.Starts.NPC)
-    addObjects(points, quest.Starts.GameObject)
-    for _, itemId in ipairs(quest.Starts.Item or {}) do
-        local item = db:GetItem(itemId)
-        if item then
-            addNPCs(points, item.npcDrops)
-            addNPCs(points, item.vendors)
-            addObjects(points, item.objectDrops)
-        end
-    end
-    return points
-end
-
-function resolvers.complete(quest)
-    local points = {}
-    addNPCs(points, quest.Finisher.NPC)
-    addObjects(points, quest.Finisher.GameObject)
-    return points
-end
-
-local function addObjective(points, definition)
-    local spawnList = definition.spawnList
-    if not spawnList or not next(spawnList) then
-        local lookup = ns.Module("QuestieQuest").private.objectiveSpawnListCallTable[definition.Type]
-        if not lookup then return end -- reputation and similar have no location
-        spawnList = lookup(definition.Id, {
-            Description = definition.Text or "", Icon = definition.Icon, Coordinates = definition.Coordinates,
-        }, definition)
-    end
-    for _, target in pairs(spawnList or {}) do
-        addSpawns(points, target.Spawns, target.Waypoints, target.Name, target.Icon)
-    end
-end
-
--- Index 0 stands for the extra targets that belong to the quest but to no objective in its log.
-function resolvers.objective(quest, index)
-    local points = {}
-    if quest.ObjectiveData[index] then addObjective(points, quest.ObjectiveData[index]) end
-    for _, special in pairs(quest.SpecialObjectives or {}) do
-        if (special.RealObjectiveIndex or 0) == index then addObjective(points, special) end
-    end
-    return points
-end
-
--- Positions never change during a session, so each lookup runs once.
-local cache = {}
-
--- Returns the points, or nil when they still have to be looked up with Quests.Resolve.
-function Quests.GetPoints(kind, questId, index)
-    return cache[kind .. questId .. ":" .. (index or 0)]
-end
-
-function Quests.Resolve(kind, questId, index)
-    local points = ns.Try(function()
-        local quest = ns.Module("QuestieDB").GetQuest(questId)
-        return quest and thin(resolvers[kind](quest, index))
-    end) or {}
-    cache[kind .. questId .. ":" .. (index or 0)] = points
-    return points
+    for id, point in pairs(Quests.Scan().available) do quests[id] = point end
+    return quests
 end
 
 ---------------------------------------------------------------------------
 -- Text
 ---------------------------------------------------------------------------
 
-function Quests.GetName(questId)
-    local db = ns.Module("QuestieDB")
-    local name = db and ns.Try(db.QueryQuestSingle, questId, "name")
-    return name or ("Quest " .. questId)
+-- The game knows every quest's text but may first have to load it. QUEST_DATA_LOAD_RESULT follows.
+local asked = {}
+local function load(id)
+    if asked[id] then return end
+    asked[id] = true
+    ns.Try(C_QuestLog.RequestLoadQuestByID, id)
 end
 
-function Quests.GetObjectiveName(questId, index)
-    return ns.Try(function()
-        local db = ns.Module("QuestieDB")
-        local quest = db.GetQuest(questId)
-        local definition = quest and quest.ObjectiveData[index]
-        if not definition then return nil end
-        if definition.Text and definition.Text ~= "" then return definition.Text end
-        if definition.Type == "monster" then return db.QueryNPCSingle(definition.Id, "name") end
-        if definition.Type == "killcredit" then return db.QueryNPCSingle(definition.RootId, "name") end
-        if definition.Type == "object" then return db.QueryObjectSingle(definition.Id, "name") end
-        if definition.Type == "item" then return db.QueryItemSingle(definition.Id, "name") end
-    end) or ("Objective " .. index)
+function Quests.GetName(id)
+    local name = plain(ns.Try(C_QuestLog.GetTitleForQuestID, id))
+    if name and name ~= "" then return name end
+    load(id)
+    local db = ns.Module("QuestieDB")
+    return ns.questieReady and db and ns.Try(db.QueryQuestSingle, id, "name") or ("Quest " .. id)
+end
+
+-- The text comes with the reader's own count, as in "0/8 Wolf slain" or "Wolf slain: 0/8".
+function Quests.GetObjectiveName(id, index)
+    local rows = ns.Try(C_QuestLog.GetQuestObjectives, id)
+    local text = type(rows) == "table" and rows[index] and plain(rows[index].text)
+    text = text and text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+    if text and text ~= "" then return text end
+    load(id)
+    return "Objective " .. index
 end

@@ -200,13 +200,20 @@ end
 
 -- Active quests go first. They change most often and matter most.
 local function shareChanges(force)
+    local me = Sync.members[1]
+    if not me then return end -- the game has not told us who we are yet
     for _, section in ipairs({ "A", "V" }) do
         local state = own[section]
-        local quests = state.read()
+        local quests, unfinished = state.read()
+        if unfinished then checkAt = 0 end -- continue at the next tick
         local data = quests and state.encode(quests)
-        if data and (force or data ~= state.data) then
+        if data then me[section == "A" and "active" or "available"] = quests end
+        if data and data ~= state.data then
             state.data = data
-            enqueueSection(section)
+            if inParty() then enqueueSection(section) end
+            ns.Refresh()
+        elseif force then
+            enqueueSection(section) -- the last known quests, if the game cannot answer right now
         end
     end
 end
@@ -236,7 +243,6 @@ end
 local function tick()
     local now = GetTime()
     if rosterRetry and now >= rosterRetry then Sync.UpdateRoster() end
-    if not inParty() then return end
     tokens = math.min(BURST, tokens + PER_SECOND * TICK)
 
     if helloAt and now >= helloAt and now - lastHello >= HELLO_INTERVAL then
@@ -251,6 +257,7 @@ local function tick()
         checkAt = now + POLL
         shareChanges(false)
     end
+    if not inParty() then return end
     if now >= heartbeatAt and #queue == 0 then
         heartbeatAt = now + HEARTBEAT
         queue[1] = { text = Protocol.Heartbeat(own.A.seq, own.V.seq) }
@@ -269,6 +276,7 @@ local function tick()
 end
 
 function Sync.QuestsChanged()
+    Quests.Invalidate()
     checkAt = math.min(checkAt or math.huge, GetTime() + CHANGE_DELAY)
 end
 
@@ -328,7 +336,7 @@ local function onMessage(prefix, text, _, sender)
     elseif message.type == "part" then
         receivePart(member, message)
     elseif message.type == "heartbeat" then
-        -- 0 means they have nothing to share yet, for example while Questie loads.
+        -- 0 means they have nothing to share yet, for example during a loading screen.
         if (message.A > 0 and message.A ~= member.seqA) or (message.V > 0 and message.V ~= member.seqV) then
             requestQuests()
         end
@@ -347,9 +355,13 @@ function Sync.Start()
         ns.On(event, Sync.UpdateRoster)
     end
     for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "QUEST_LOG_UPDATE",
-        "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+        "QUEST_POI_UPDATE", "QUESTLINE_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "PLAYER_ENTERING_WORLD" }) do
         ns.On(event, Sync.QuestsChanged)
     end
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+        ns.On(event, function() Quests.RequestMap(ns.Try(C_Map.GetBestMapForUnit, "player")) end)
+    end
+    ns.On("QUEST_DATA_LOAD_RESULT", function() ns.Map.dirty = true end) -- a tooltip may be waiting for text
     Sync.UpdateRoster()
     C_Timer.NewTicker(TICK, ns.Guard(tick))
 end

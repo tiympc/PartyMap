@@ -135,6 +135,19 @@ function Quests.GetName(id)
     return ns.questieReady and db and ns.Try(db.QueryQuestSingle, id, "name") or ("Quest " .. id)
 end
 
+-- The game's own color for how hard a quest is for this character. White until its data has loaded, because
+-- the game calls every quest it has not loaded yet "fair", which is yellow.
+function Quests.GetColor(id)
+    if plain(ns.Try(HaveQuestData, id)) then
+        local difficulty = plain(ns.Try(C_PlayerInfo.GetContentDifficultyQuestForPlayer, id))
+        local color = difficulty and ns.Try(GetDifficultyColor, difficulty)
+        if type(color) == "table" and color.r then return color.r, color.g, color.b end
+    else
+        load(id)
+    end
+    return 1, 1, 1
+end
+
 -- The text comes with the reader's own count, as in "0/8 Wolf slain" or "Wolf slain: 0/8".
 function Quests.GetObjectiveName(id, index)
     local rows = ns.Try(C_QuestLog.GetQuestObjectives, id)

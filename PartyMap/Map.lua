@@ -1,5 +1,5 @@
 -- Draws the ticked party members' accepted quests on the world map. The local player's own quests already have
--- markers, from the game or Questie. A quest both players share only adds a colored circle to that marker,
+-- markers, from the game or Questie. A quest both players share only adds a colored diamond to that marker,
 -- and every other marker moves aside rather than cover one.
 --
 -- The markers live on PartyMap's own frame. They are not map pins and not Questie icons, so neither
@@ -17,17 +17,19 @@ local NEAR_MARKER = 26          -- screen pixels within which an existing marker
 local ANCHOR_CHECK = 0.5        -- seconds between checks for moved or new existing markers
 local MAX_RADIUS = 14           -- the game's pin frames are larger than what they show
 local SLOW_DRAW = 5             -- milliseconds after which drawing takes breaks, as during a zoom
--- Circles, including a one pixel outline. Shared quests are the ones to do together, so they stand out.
-local SHARED = 17               -- next to the player's own marker, one per party member on that quest
-local DOT = 10                  -- an objective of a quest the player does not share, and the dots of a group
-local BADGE_LEVEL = 2100        -- shared circles must stay visible between Questie's icons
+-- Diamonds, because the game marks players with round dots. Widths include the outline.
+-- Shared quests are the ones to do together, so they stand out.
+local SHARED = 21               -- next to the player's own marker, one per party member on that quest
+local SMALL = 13                  -- an objective of a quest the player does not share, and each member of a group
+local BADGE_LEVEL = 2100        -- shared diamonds must stay visible between Questie's icons
 local FRAME_LEVEL = 2012        -- above the map, below Questie's icons (2016 and up)
 local MAX_TOOLTIP_QUESTS = 8
-local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+local OUTLINE = 3               -- how much wider the outline is than the color
+local DIAMOND = "Interface\\AddOns\\PartyMap\\Diamond.tga"
 
 local KINDS = {
     complete =  { order = 1, size = 18, radius = 12, icon = "Interface\\GossipFrame\\ActiveQuestIcon",    text = "Ready to turn in" },
-    objective = { order = 2, size = 11, radius = 6, text = "In progress" },
+    objective = { order = 2, size = 13, radius = 7, text = "In progress" },
 }
 
 local layer
@@ -71,7 +73,7 @@ local function showTooltip(pin)
         if mine then
             table.insert(quest.lines, 1, { member = me, name = "You", kind = mine.ready and "complete" or "objective" })
         end
-        GameTooltip:AddLine(Quests.GetName(quest.id), 1, 0.82, 0)
+        GameTooltip:AddLine(Quests.GetName(quest.id), Quests.GetColor(quest.id))
         for _, entry in ipairs(quest.lines) do
             local color = entry.member.color
             GameTooltip:AddDoubleLine(entry.name or entry.member.name, KINDS[entry.kind].text,
@@ -148,14 +150,14 @@ end)
 local function createPin()
     local pin = CreateFrame("Frame", nil, layer)
     pin.border = pin:CreateTexture(nil, "BACKGROUND")
-    pin.border:SetTexture(CIRCLE)
+    pin.border:SetTexture(DIAMOND)
     pin.border:SetVertexColor(0, 0, 0, 0.9)
     pin.border:SetPoint("CENTER")
-    pin.border:SetSize(DOT, DOT)
-    pin.disc = pin:CreateTexture(nil, "BORDER")
-    pin.disc:SetTexture(CIRCLE)
-    pin.disc:SetPoint("CENTER")
-    pin.disc:SetSize(DOT - 2, DOT - 2)
+    pin.border:SetSize(SMALL, SMALL)
+    pin.diamond = pin:CreateTexture(nil, "BORDER")
+    pin.diamond:SetTexture(DIAMOND)
+    pin.diamond:SetPoint("CENTER")
+    pin.diamond:SetSize(SMALL - OUTLINE, SMALL - OUTLINE)
     pin.icon = pin:CreateTexture(nil, "ARTWORK")
     pin.icon:SetAllPoints()
     pin.icon:SetDesaturated(true) -- so it takes the player's color
@@ -174,15 +176,15 @@ local function setDot(pin, index, color)
     local dot = pin.dots[index]
     if not dot then
         dot = pin:CreateTexture(nil, "OVERLAY", nil, 1)
-        dot:SetTexture(CIRCLE)
+        dot:SetTexture(DIAMOND)
         dot.border = pin:CreateTexture(nil, "OVERLAY", nil, 0)
-        dot.border:SetTexture(CIRCLE)
+        dot.border:SetTexture(DIAMOND)
         dot.border:SetVertexColor(0, 0, 0, 1)
         dot.border:SetPoint("CENTER", dot)
         pin.dots[index] = dot
     end
-    local size = pin.isBadge and SHARED or DOT
-    dot:SetSize(size - 2, size - 2)
+    local size = pin.isBadge and SHARED or SMALL
+    dot:SetSize(size - OUTLINE, size - OUTLINE)
     dot.border:SetSize(size, size)
     dot:ClearAllPoints()
     local x = (index - (pin.dotCount + 1) / 2) * size
@@ -203,7 +205,7 @@ local function getMembers(cluster)
     return members
 end
 
--- A badge is only the row of circles, next to an existing marker for the same quest.
+-- A badge is only the row of diamonds, next to an existing marker for the same quest.
 local function showPin(cluster, scale, isBadge)
     usedPins = usedPins + 1
     local pin = pins[usedPins]
@@ -223,18 +225,18 @@ local function showPin(cluster, scale, isBadge)
     pin:ClearAllPoints()
     pin:SetPoint("CENTER", layer, "TOPLEFT", cluster.x, -cluster.y)
 
-    -- ! and ? take the player's color. An objective is a disc of that color.
+    -- ! and ? take the player's color. An objective is a diamond of that color.
     if isObjective then
-        pin.disc:SetVertexColor(color[1], color[2], color[3], 1)
+        pin.diamond:SetVertexColor(color[1], color[2], color[3], 1)
     else
         pin.icon:SetTexture(kind.icon)
         pin.icon:SetVertexColor(color[1], color[2], color[3], 1)
     end
     pin.icon:SetShown(not isObjective and not isBadge)
-    pin.disc:SetShown(isObjective and not isBadge)
+    pin.diamond:SetShown(isObjective and not isBadge)
     pin.border:SetShown(isObjective and not isBadge)
 
-    -- With several players in one place, a row of dots shows whose quests they are.
+    -- With several players in one place, a row of diamonds shows whose quests they are.
     local members = getMembers(cluster)
     pin.dotCount = (isBadge or #members > 1) and #members or 0
     if isBadge then pin:SetSize(#members * SHARED, SHARED) else pin:SetSize(kind.size, kind.size) end
@@ -490,7 +492,7 @@ local function newSpace(anchors, width, height)
         end
         return bestX, bestY
     end
-    -- Puts a row of shared circles directly next to a marker, on the first free side: below, right, left or above.
+    -- Puts a row of shared diamonds directly next to a marker, on the first free side: below, right, left or above.
     function space.Attach(x, y, markerRadius, count)
         local radius, half = SHARED / 2, count * SHARED / 2
         local down, across = markerRadius + radius, markerRadius + half

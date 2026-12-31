@@ -90,7 +90,7 @@ test("toggle shows and hides markers in the member's color", function()
     local k = kinds(pins)
     eq(k.complete, 1); eq(k.objective, 2); eq(#pins, 3)
     for _, pin in ipairs(pins) do
-        local tinted = pin.entries[1].kind == "objective" and pin.disc or pin.icon
+        local tinted = pin.entries[1].kind == "objective" and pin.diamond or pin.icon
         eq(tinted.color[3], 1, "blue")
     end
     a.ns.SetShown(nos, false)
@@ -363,14 +363,37 @@ local function split(pins)
     return badges, markers
 end
 
-test("a shared quest adds a large circle to the game's own marker", function()
+test("the quest title has the game's difficulty color for the reader's level", function()
+    local a = shared({}, { Quest(103, false, { 1, 8 }) })
+    local pin, name = a:OpenMap()[1], wow.places[103].name
+    local function title(level)
+        a.level, wow.places[103].level = level, 20
+        a:Tooltip(pin)
+        return table.concat(a.env.GameTooltip.colors[name], " ")
+    end
+    local function native(difficulty)
+        local c = wow.difficultyColors[difficulty]
+        return table.concat({ c.r, c.g, c.b }, " ")
+    end
+    eq(title(10), native(4)); eq(title(16), native(3)); eq(title(20), native(2)); eq(title(24), native(1)); eq(title(30), native(0))
+    -- Until the game has loaded the quest its answer is wrong, so the title waits in white.
+    a.notLoaded[103] = true; a.asked = nil
+    eq(title(10), "1 1 1"); eq(a.asked, 103)
+    a.notLoaded[103] = nil; a:Fire("QUEST_DATA_LOAD_RESULT", 103, true); a:OpenMap()
+    eq(table.concat(a.env.GameTooltip.colors[name], " "), native(4), "an open tooltip follows")
+    a.env.C_PlayerInfo.GetContentDifficultyQuestForPlayer = function() error("not available") end
+    eq(title(10), "1 1 1")
+    wow.places[103].level = nil
+end)
+
+test("a shared quest adds a large diamond to the game's own marker", function()
     local a = shared({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
     a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
     local badges, markers = split(a:OpenMap())
     eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 1); eq(badges[1].icon.shown, false)
     local x, y = a:At(badges[1])
-    eq(badges[1].dots[1].border.w, 17); eq(badges[1].dots[1].w, 15)
-    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10 + 8.4, "the circle covers the marker: " .. x .. " " .. y)
+    eq(badges[1].dots[1].border.w, 21); eq(badges[1].dots[1].w, 18)
+    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10 + 10.4, "the diamond covers the marker: " .. x .. " " .. y)
     local text = a:Tooltip(badges[1])
     assert(text:find("You | In progress", 1, true) and text:find("2/8", 1, true) and text:find("Bo | In progress", 1, true) and text:find("5/8", 1, true), text)
     a.ns.SetShown(a:Member("Bo"), false); eq(#a:OpenMap(), 0, "toggle")
@@ -452,16 +475,16 @@ test("no marker covers another at any zoom level", function()
     end
 end)
 
-test("circles of quests that are not shared are small and keep clear of other markers", function()
+test("diamonds of quests that are not shared are small and keep clear of other markers", function()
     local a = shared({}, { Quest(103, false, { 1, 8 }) })
     a.gamePins = { a:Marker(0.6, 0.1, 20, {}) }
     local pin = a:OpenMap()[1]
-    eq(pin.border.w, 10); eq(pin.disc.w, 8); eq(pin.w, 11, "area to hover over")
+    eq(pin.border.w, 13); eq(pin.diamond.w, 10); eq(pin.w, 13, "area to hover over")
     local x, y = a:At(pin)
-    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 5, "overlap")
+    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 6.5, "overlap")
 end)
 
-test("a shared circle takes a free side of its marker, and shrinks when the quest is dropped", function()
+test("a shared diamond takes a free side of its marker, and shrinks when the quest is dropped", function()
     local a = shared({ Quest(103, false, { 1, 8 }) }, { Quest(103, false, { 2, 8 }) })
     a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }), a:Marker(0.6, 0.1 + 20 / 668, 20, {}) } -- one right below
     local badges = split(a:OpenMap())
@@ -469,8 +492,21 @@ test("a shared circle takes a free side of its marker, and shrinks when the ques
     assert(x > 601.2 + 18 and math.abs(y - 66.8) < 0.1, "right side: " .. x .. " " .. y)
     a.log = {}; a.gamePins = {}; a:Fire("QUEST_REMOVED"); wow.Run(3)
     local none, markers = split(a:OpenMap())
-    eq(#none, 0); eq(#markers, 1); eq(markers[1].border.w, 10); eq(markers[1].border.shown, true)
+    eq(#none, 0); eq(#markers, 1); eq(markers[1].border.w, 13); eq(markers[1].border.shown, true)
     for _, dot in ipairs(markers[1].dots) do eq(dot.shown, false) end
+end)
+
+test("quest markers are diamonds in the player's color, not round like player dots", function()
+    local a = shared({ Quest(103, false, { 1, 8 }) }, { Quest(103, false, { 2, 8 }), Quest(100, false, { 0, 8 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap())
+    local color = a:Member("Bo").color
+    for _, texture in ipairs({ badges[1].dots[1], markers[1].diamond }) do
+        eq(texture.texture, "Interface\\AddOns\\PartyMap\\Diamond.tga"); eq(texture.shown, true)
+        for i = 1, 3 do eq(texture.color[i], color[i]) end
+    end
+    local file = assert(io.open("PartyMap/Diamond.tga", "rb"))
+    eq(#file:read("a"), 18 + 32 * 32 * 4); file:close()
 end)
 
 test("several members on one shared quest sit side by side", function()
@@ -480,8 +516,8 @@ test("several members on one shared quest sit side by side", function()
     a.ns.SetShown(a:Member("Bo"), true); a.ns.SetShown(a:Member("Cy"), true)
     a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
     local badges, markers = split(a:OpenMap())
-    eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 2); eq(badges[1].w, 34)
-    eq(badges[1].dots[2].points[1][2] - badges[1].dots[1].points[1][2], 17)
+    eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 2); eq(badges[1].w, 42)
+    eq(badges[1].dots[2].points[1][2] - badges[1].dots[1].points[1][2], 21)
 end)
 
 test("clicking shows the quest and changes nothing", function()
@@ -517,7 +553,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.4.2", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.4.3", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

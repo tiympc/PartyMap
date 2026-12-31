@@ -3,6 +3,11 @@
 local wow = { now = 1000, clients = {}, wire = {} }
 
 local start, finish = { 1, 0.2, 0.2 }, { 1, 0.8, 0.8 }
+-- The game's colors for trivial, easy, fair, difficult and impossible quests
+wow.difficultyColors = {
+    [0] = { r = 0.5, g = 0.5, b = 0.5 }, { r = 0.25, g = 0.75, b = 0.25 }, { r = 1, g = 0.82, b = 0 },
+    { r = 1, g = 0.5, b = 0.25 }, { r = 1, g = 0.1, b = 0.1 },
+}
 wow.places = {
     [100] = { name = "Wolves", target = "Wolf slain", start = start, finish = finish, targets = { { 1, 0.4, 0.4 }, { 1, 0.6, 0.4 } } },
     [101] = { name = "Delivery", target = "Parcel", start = start, finish = finish, targets = { { 1, 0.8, 0.8 } } },
@@ -130,7 +135,11 @@ function wow.NewClient(options)
     function tip:SetOwner(owner) self.owner, self.lines = owner, {} end
     function tip:IsOwned(owner) return self.shown and self.owner == owner end
     function tip:Hide() self.owner, self.shown = nil, false end
-    function tip:AddLine(text) self.lines[#self.lines + 1] = text end
+    function tip:AddLine(text, r, g, b)
+        self.lines[#self.lines + 1] = text
+        self.colors = self.colors or {}
+        self.colors[text] = { r, g, b }
+    end
     tip.SetText = tip.AddLine
     function tip:AddDoubleLine(a, b) self.lines[#self.lines + 1] = a .. " | " .. b end
 
@@ -163,6 +172,15 @@ function wow.NewClient(options)
     env.WorldMapFrame.GetMapID = function() return client.map end
     env.WorldMapFrame.GetCanvasScale = function() return client.scale end
 
+    -- Difficulty follows the quest's level, as in the game. A quest without loaded data always looks fair.
+    client.level, client.notLoaded = 10, {}
+    env.HaveQuestData = function(id) return not client.notLoaded[id] end
+    env.C_PlayerInfo = { GetContentDifficultyQuestForPlayer = function(id)
+        local gap = (wow.places[id] and wow.places[id].level or client.level) - client.level
+        if client.notLoaded[id] then return 2 end
+        return gap >= 5 and 4 or gap >= 3 and 3 or gap >= -2 and 2 or gap >= -5 and 1 or 0
+    end }
+    env.GetDifficultyColor = function(difficulty) return wow.difficultyColors[difficulty] end
     env.C_QuestLog = {
         GetNumQuestLogEntries = function() return #client.log end,
         GetInfo = function(i) return client.log[i] end,

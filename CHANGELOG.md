@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3
+
+- Quest markers are now diamonds instead of circles, so they no longer look like player locations. Player colors are unchanged, and shared quests are still the larger ones.
+- Quest titles in tooltips use the game's difficulty colors for your level.
+
 ## 0.4.2
 
 - Shared quests now stand out: their circles are the larger ones, and objectives of quests you do not share are the smaller ones.

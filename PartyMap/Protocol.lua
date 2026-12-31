@@ -1,9 +1,10 @@
 -- Wire format. Only numbers and separators are sent: never names or text, and never where a player is.
 --
 --   H:<protocol>:<version>                     hello, please send me your quests
---   B:<active seq>:<available seq>             heartbeat, lets others notice a lost message
---   S:<A|V>:<seq>:<part>:<total>:<data>        one part of a full Active or aVailable snapshot
+--   B:<seq>:0                                  heartbeat, lets others notice a lost message
+--   S:A:<seq>:<part>:<total>:<data>            one part of a full snapshot of the accepted quests
 --
+-- 0.2.0 and 0.3.0 also send S:V with available quests, and a second number in B for them. Both are ignored.
 -- Numbers in S are base 36. Quest positions are a map ID and two digits each for x and y. A snapshot always replaces the previous one of its kind.
 local _, ns = ...
 local Protocol = {}
@@ -13,7 +14,7 @@ Protocol.PREFIX = "PartyMap1"
 Protocol.VERSION = 2 -- 1 sent no positions
 
 local CHUNK = 220 -- the client limit is 255 bytes for the whole message
-local MAX_PARTS, MAX_ACTIVE, MAX_AVAILABLE, MAX_OBJECTIVES, MAX_POINTS = 40, 100, 900, 32, 6
+local MAX_PARTS, MAX_ACTIVE, MAX_OBJECTIVES, MAX_POINTS = 40, 100, 32, 6
 local GRID = 36 * 36 - 1 -- positions across a map
 local MAX_NUMBER = 99999999
 local DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -120,51 +121,11 @@ function Protocol.DecodeActive(data)
     return quests
 end
 
--- quests[id] = point. Grouped as <map>:<quest>,<quest>;<map>:... Each quest is the difference from the
--- previous ID in its group, mostly one or two digits, followed by the position.
-function Protocol.EncodeAvailable(quests)
-    local maps, groups = {}, {}
-    for _, id in ipairs(sortedIds(quests, MAX_AVAILABLE)) do
-        local map = quests[id].map
-        if not groups[map] then
-            groups[map] = { previous = 0 }
-            maps[#maps + 1] = map
-        end
-        local group = groups[map]
-        group[#group + 1] = encodeNumber(id - group.previous) .. encodePosition(quests[id])
-        group.previous = id
-    end
-    table.sort(maps)
-    for i, map in ipairs(maps) do maps[i] = encodeNumber(map) .. ":" .. table.concat(groups[map], ",") end
-    return table.concat(maps, ";")
-end
-
-function Protocol.DecodeAvailable(data)
-    local quests, size = {}, 0
-    if data == "" then return quests end
-    for group in (data .. ";"):gmatch("([^;]*);") do
-        local map, fields = group:match("^(%w+):(.+)$")
-        map = decodeNumber(map)
-        if not map then return nil end
-        local id = 0
-        for field in (fields .. ","):gmatch("([^,]*),") do
-            local step, position = field:match("^(%w+)(%w%w%w%w)$")
-            step, size = decodeNumber(step), size + 1
-            local point = step and decodePosition(map, position)
-            if not point or step == 0 or size > MAX_AVAILABLE then return nil end
-            id = id + step
-            if id > MAX_NUMBER then return nil end
-            quests[id] = point
-        end
-    end
-    return quests
-end
-
-function Protocol.Split(kind, seq, data)
+function Protocol.Split(seq, data)
     local total = math.max(1, math.ceil(#data / CHUNK))
     local messages = {}
     for part = 1, total do
-        messages[part] = ("S:%s:%s:%s:%s:%s"):format(kind, encodeNumber(seq), encodeNumber(part),
+        messages[part] = ("S:A:%s:%s:%s:%s"):format(encodeNumber(seq), encodeNumber(part),
             encodeNumber(total), data:sub((part - 1) * CHUNK + 1, part * CHUNK))
     end
     return messages
@@ -174,8 +135,8 @@ function Protocol.Hello()
     return ("H:%d:%s"):format(Protocol.VERSION, ns.version)
 end
 
-function Protocol.Heartbeat(activeSeq, availableSeq)
-    return ("B:%s:%s"):format(encodeNumber(activeSeq), encodeNumber(availableSeq))
+function Protocol.Heartbeat(seq)
+    return ("B:%s:0"):format(encodeNumber(seq))
 end
 
 -- Returns a table describing the message, or nil for anything malformed.
@@ -187,14 +148,13 @@ function Protocol.Parse(message)
             return { type = "hello", protocol = tonumber(protocol), version = version }
         end
     elseif kind == "B" then
-        local a, v = rest:match("^(%w+):(%w+)$")
-        a, v = decodeNumber(a), decodeNumber(v)
-        if a and v then return { type = "heartbeat", A = a, V = v } end
+        local seq = decodeNumber(rest:match("^(%w+):%w+$"))
+        if seq then return { type = "heartbeat", seq = seq } end
     elseif kind == "S" then
-        local section, seq, part, total, data = rest:match("^([AV]):(%w+):(%w+):(%w+):(.*)$")
+        local seq, part, total, data = rest:match("^A:(%w+):(%w+):(%w+):(.*)$")
         seq, part, total = decodeNumber(seq), decodeNumber(part), decodeNumber(total)
         if seq and part and total and part >= 1 and part <= total and total <= MAX_PARTS then
-            return { type = "part", section = section, seq = seq, part = part, total = total, data = data }
+            return { type = "part", seq = seq, part = part, total = total, data = data }
         end
     end
     return nil

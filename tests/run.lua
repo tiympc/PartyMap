@@ -16,14 +16,15 @@ end
 local function eq(actual, expected, what)
     if actual ~= expected then error(("%s: expected %s, got %s"):format(what or "value", tostring(expected), tostring(actual)), 2) end
 end
--- Clients have no Questie unless options.withQuestie lists the quests it calls available.
+-- offers are quests the game says the player can pick up. PartyMap must ignore them.
+-- Clients have no Questie unless options.withQuestie is set.
 local function client(name, log, offers, options)
     options = options or {}
     options.name, options.log, options.offers = name, log, offers
-    local modules, profile
-    if options.withQuestie then options.questie, modules, profile = mock(options.withQuestie) end
+    local modules
+    if options.withQuestie then options.questie, modules = mock() end
     local c = wow.NewClient(options)
-    c.modules, c.profile = modules, profile
+    c.modules = modules
     c:Load()
     return c
 end
@@ -53,15 +54,15 @@ test("protocol round trip", function()
     eq(decoded[94000].ready, true); eq(#decoded[94000].objectives, 0)
     local function near(a, b) assert(a.map == b.map and math.abs(a.x - b.x) < 0.0005 and math.abs(a.y - b.y) < 0.0005, "position") end
     eq(#decoded[1].points, 2); near(decoded[1].points[1], spot); near(decoded[1].points[2], quests[1].points[2]); eq(#decoded[94000].points, 0)
-    eq(count(P.DecodeActive("")), 0); eq(count(P.DecodeAvailable("")), 0)
+    eq(count(P.DecodeActive("")), 0)
     local many = {}
     math.randomseed(1)
-    for _ = 1, 800 do many[math.random(1, 95000)] = { map = math.random(1411, 1460), x = math.random(), y = math.random() } end
-    local parts = P.Split("V", 5, P.EncodeAvailable(many))
+    for _ = 1, 90 do many[math.random(1, 95000)] = { ready = false, objectives = { { have = 1, need = 8 } }, points = { { map = math.random(1411, 1460), x = math.random(), y = math.random() } } } end
+    local parts = P.Split(5, P.EncodeActive(many))
     local data = ""
     for i, text in ipairs(parts) do assert(#text <= 255); local m = P.Parse(text); eq(m.part, i); data = data .. m.data end
-    local back = P.DecodeAvailable(data)
-    for id, point in pairs(many) do near(back[id], point) end
+    local back = P.DecodeActive(data)
+    for id, quest in pairs(many) do near(back[id].points[1], quest.points[1]) end
     eq(count(back), count(many))
 end)
 
@@ -71,13 +72,12 @@ test("malformed messages are rejected", function()
         eq(P.Parse(text), nil, text)
     end
     for _, data in ipairs({ "x", ";", "1", "0.", "1.3/", "1.a", "1.3/8,", "zzzzzzz.", "1.\n", "1.@", "1.@1zz", "1.@0zzzz", "1.@1zz-z" }) do eq(P.DecodeActive(data), nil, data) end
-    for _, data in ipairs({ ",", "0", "1:", ":1zzzz", "1:0zzzz", "1:zzzz", "1:1zzzz,", "1:1zz_z", "0:1zzzz", "1:zzzzzzzzzz,zzzzzzzzzz" }) do eq(P.DecodeAvailable(data), nil, data) end
 end)
 
 test("two clients synchronize; members are off by default", function()
     local a = pair()
     local nos = a:Member("TheNos")
-    eq(a.ns.Sync.GetStatus(nos), "synced"); eq(count(nos.active), 2); eq(count(nos.available), 1)
+    eq(a.ns.Sync.GetStatus(nos), "synced"); eq(count(nos.active), 2)
     eq(#a:OpenMap(), 0, "pins before toggling")
     eq(nos.color.name, "Blue"); eq(a:Member("Alex").color.name, "Yellow")
 end)
@@ -88,7 +88,7 @@ test("toggle shows and hides markers in the member's color", function()
     a.ns.SetShown(nos, true)
     local pins = a:OpenMap()
     local k = kinds(pins)
-    eq(k.complete, 1); eq(k.available, 1); eq(k.objective, 2)
+    eq(k.complete, 1); eq(k.objective, 2); eq(#pins, 3)
     for _, pin in ipairs(pins) do
         local tinted = pin.entries[1].kind == "objective" and pin.disc or pin.icon
         eq(tinted.color[3], 1, "blue")
@@ -105,7 +105,6 @@ test("tooltip has quest, member, status and progress", function()
         assert(text:find("TheNos", 1, true))
         if kind == "objective" then assert(text:find("Wolves", 1, true) and text:find("Wolf slain | 3/8", 1, true) and text:find("In progress", 1, true), text) end
         if kind == "complete" then assert(text:find("Delivery", 1, true) and text:find("Ready to turn in", 1, true), text) end
-        if kind == "available" then assert(text:find("Boss", 1, true) and text:find("Available", 1, true), text) end
     end
 end)
 
@@ -119,22 +118,37 @@ test("progress, accept, complete, turn-in and abandon propagate", function()
     eq(nos.active[100].ready, true)
     table.remove(b.log, 1); b:Fire("QUEST_TURNED_IN"); wow.Run(2)
     eq(nos.active[100], nil)
-    b.offers[103] = nil
     b.log[#b.log + 1] = Quest(103, false, { 0, 1 }); b:Fire("QUEST_ACCEPTED"); wow.Run(2)
-    eq(nos.active[103].ready, false); eq(count(nos.available), 0)
+    eq(nos.active[103].ready, false)
     b.log = {}; b:Fire("QUEST_REMOVED"); wow.Run(2)
     eq(count(nos.active), 0); eq(a.ns.Sync.GetStatus(nos), "synced")
 end)
 
-test("a level-up shares new available quests without any quest event", function()
-    local a, b = pair()
-    b.offers[102] = true
-    b:Fire("PLAYER_LEVEL_UP"); wow.Run(3)
-    assert(a:Member("TheNos").available[102])
-    b.offers[100] = true; wow.Run(20)
-    eq(a:Member("TheNos").available[100], nil, "a quest in the log is not available")
-    b.completed = { [102] = true }; wow.Run(20)
-    eq(a:Member("TheNos").available[102], nil, "found by polling")
+test("available quests are never read, shared or drawn", function()
+    local a, b = pair() -- the game offers 103 to TheNos
+    eq(b.offers[103], true)
+    local nos = a:Member("TheNos")
+    a.ns.SetShown(nos, true); b.ns.SetShown(b:Member("Alex"), true)
+    b:Fire("PLAYER_LEVEL_UP"); wow.Run(20)
+    eq(nos.active[103], nil); eq(nos.available, nil)
+    for _, c in ipairs({ a, b }) do
+        for _, pin in ipairs(c:OpenMap()) do for _, entry in ipairs(pin.entries) do assert(entry.questId ~= 103 and entry.kind ~= "available") end end
+    end
+    -- Once accepted, it appears like any other quest.
+    b.offers[103] = nil; b.log[#b.log + 1] = Quest(103, false, { 0, 1 }); b:Fire("QUEST_ACCEPTED"); wow.Run(3)
+    eq(#nos.active[103].points, 1)
+end)
+
+test("0.2.0 and 0.3.0 can still share with this version", function()
+    local a = pair()
+    local nos = a:Member("TheNos")
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "H:2:0.3.0", "PARTY", "TheNos")
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "S:V:9:1:1:1:2vzzzz", "PARTY", "TheNos") -- their available quests
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "S:A:zz:1:1:2s.1/8@1ff33", "PARTY", "TheNos")
+    a:Fire("CHAT_MSG_ADDON", "PartyMap1", "B:zz:9", "PARTY", "TheNos")
+    eq(a.ns.Sync.GetStatus(nos), "synced"); eq(count(nos.active), 1); eq(nos.active[100].objectives[1].have, 1)
+    -- What this version sends has the form 0.3.0 expects.
+    assert(a.ns.Protocol.Heartbeat(5):match("^B:%w+:%w+$")); assert(a.ns.Protocol.Split(5, "")[1]:match("^S:A:%w+:%w+:%w+:$"))
 end)
 
 test("leaving removes the member and their markers", function()
@@ -234,13 +248,16 @@ end)
 
 test("five players: distinct stable colors, no throttling", function()
     local list = {}
-    local big = {}
-    for i = 1, 400 do big[1000 + i * 7] = true; wow.places[1000 + i * 7] = { start = { 1, i / 400, 0.5 } } end
-    for i, name in ipairs({ "A", "B", "C", "D", "E" }) do list[i] = client(name, { Quest(100, false, { i, 8 }) }, big) end
+    local log = {}
+    for i = 1, 25 do
+        wow.places[1000 + i] = { name = "Q", targets = { { 1, i / 30, 0.5 } } }
+        log[i] = Quest(1000 + i, false, { 1, 8 }, { 2, 9 })
+    end
+    for i, name in ipairs({ "A", "B", "C", "D", "E" }) do list[i] = client(name, log) end
     wow.SetParty(table.unpack(list)); wow.Run(40)
     local a, seen = list[1], {}
     for _, m in ipairs(a.ns.Sync.members) do assert(not seen[m.color]); seen[m.color] = true end
-    for i = 2, 5 do eq(count(a.ns.Sync.members[i].available), 400) end
+    for i = 2, 5 do eq(count(a.ns.Sync.members[i].active), 25) end
     for _, c in ipairs(list) do eq(c.throttled, nil, "throttled sends") end
     local d, color = a:Member("D"), a:Member("D").color
     wow.SetParty(list[1], list[3], list[4], list[5])
@@ -276,7 +293,7 @@ test("the panel lists only other players and never draws the local player", func
     eq(#a:OpenMap(), 0)
     local b = client("Bo"); wow.SetParty(a, b); wow.Run(5)
     eq(rows(), 1); eq(a.env.PartyMapPanel.alone.shown, false); eq(#a:OpenMap(), 0)
-    assert(b:Member("Alex").active[100] and b:Member("Alex").available[103], "own quests are still shared")
+    assert(b:Member("Alex").active[100], "own quests are still shared")
 end)
 
 test("markers appear on their own zone and on the continent, not on other zones", function()
@@ -287,23 +304,6 @@ test("markers appear on their own zone and on the continent, not on other zones"
     a.map = 2; local pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), 501)
     a.map = 1414; pins = a:OpenMap(); eq(#pins, 1); eq(math.floor(pins[1].points[1][4]), math.floor(1002 * 0.75))
     assert(b.ns.version)
-end)
-
-test("Questie is optional and adds only its player's own available quests", function()
-    local a = client("Alex")
-    local b = client("Bo", {}, {}, { withQuestie = { [103] = true, [100] = true } })
-    wow.SetParty(a, b); wow.Run(8)
-    local list = a:Member("Bo").available
-    eq(count(list), 2); eq(list[103].map, 1); assert(math.abs(list[103].x - 0.2) < 0.001)
-    eq(count(b:Member("Alex").available), 0)
-    a.ns.SetShown(a:Member("Bo"), true); eq(#a:OpenMap(), 1)
-    eq(b.profile.enableMapIcons, true, "Questie's settings are untouched"); eq(b.ns.lastError, nil)
-end)
-
-test("an unusual Questie never breaks the native data", function()
-    local b = client("Bo", { Quest(100, false, { 1, 8 }) }, { [103] = true }, { withQuestie = { [101] = true } })
-    b.modules.QuestieDB.GetQuest = nil; b:Load(); wow.Run(6)
-    eq(count(b.ns.Sync.members[1].active), 1); assert(b.ns.Sync.members[1].available[103]); eq(#b.errors, 0)
 end)
 
 test("quests without a position still sync, and unknown text is requested", function()
@@ -350,9 +350,9 @@ test("status command runs", function()
     eq(a.ns.lastError, nil); eq(#a.errors, 0)
 end)
 
--- Alex and Bo, both with the given logs and offers, and Bo ticked on Alex's map.
-local function shared(mine, theirs, offersA, offersB, options)
-    local a, b = client("Alex", mine, offersA, options), client("Bo", theirs, offersB)
+-- Alex and Bo, both with the given logs, and Bo ticked on Alex's map.
+local function shared(mine, theirs, options)
+    local a, b = client("Alex", mine, nil, options), client("Bo", theirs)
     wow.SetParty(a, b); wow.Run(8)
     a.ns.SetShown(a:Member("Bo"), true)
     return a, b
@@ -406,28 +406,34 @@ test("one place of a shared quest merges, the other keeps its marker", function(
     local badges, markers = split(a:OpenMap()); eq(#badges, 1); eq(#markers, 1); assert(b)
 end)
 
-test("Questie's icons count as existing markers and are left alone", function()
-    local a = shared({}, {}, { [103] = true }, { [103] = true, [100] = true }, { withQuestie = { [103] = true } })
-    local icon = a:Marker(0.2, 0.2, 16, { data = { Id = 103, Type = "available" } })
+test("Questie's icons are left alone, and its available quests only take up space", function()
+    local a = shared({ Quest(103, false, { 1, 8 }) }, { Quest(103, false, { 2, 8 }), Quest(101, true, { 1, 1 }) }, { withQuestie = true })
+    local own = a:Marker(0.6, 0.1, 16, { data = { Id = 103, Type = "monster" } })
+    local available = a:Marker(0.8, 0.8, 16, { data = { Id = 101, Type = "available" } }) -- where Bo turns in 101
     local party = a:Marker(0.5, 0.5, 16, { data = { Id = 100, Type = "monster", ObjectiveData = { IsPartyObjective = true } } })
-    local mini = a:Marker(0.2, 0.2, 16, { miniMapIcon = true, data = { Id = 103, Type = "available" } })
-    a.env.QIcon1, a.env.QIcon2, a.env.QIcon3 = icon, party, mini
-    a.modules.QuestieMap = { questIdFrames = { [103] = { QIcon1 = "QIcon1", QIcon3 = "QIcon3" }, [100] = { "QIcon2" } }, manualFrames = { any = { [1] = {} } } }
+    local mini = a:Marker(0.6, 0.1, 16, { miniMapIcon = true, data = { Id = 103, Type = "monster" } })
+    a.env.QIcon1, a.env.QIcon2, a.env.QIcon3, a.env.QIcon4 = own, available, party, mini
+    a.modules.QuestieMap = { questIdFrames = { [103] = { "QIcon1", "QIcon4" }, [101] = { "QIcon2" }, [100] = { "QIcon3" } }, manualFrames = { any = { [1] = {} } } }
     local before = {}
-    for key, value in pairs(icon) do before[key] = value end
+    for _, icon in ipairs({ own, available }) do before[icon] = {}; for key, value in pairs(icon) do before[icon][key] = value end end
     local badges, markers = split(a:OpenMap())
-    eq(#badges, 1); eq(#markers, 1); eq(a.ns.Map.stats.existing, 2)
-    for key, value in pairs(icon) do eq(before[key], value, "Questie icon field " .. key) end
-    eq(#icon.points, 0); eq(icon.shown, true); eq(a.ns.lastError, nil)
+    eq(#badges, 1); eq(#markers, 1); eq(a.ns.Map.stats.existing, 3)
+    local x, y = a:At(markers[1])
+    assert(math.sqrt((x - 801.6) ^ 2 + (y - 534.4) ^ 2) >= 8 + 9, "the turn-in covers Questie's available quest")
+    for icon, fields in pairs(before) do
+        for key, value in pairs(icon) do eq(fields[key], value, "Questie icon field " .. key) end
+        eq(#icon.points, 0); eq(icon.shown, true)
+    end
+    eq(a.ns.lastError, nil)
 end)
 
 test("no marker covers another at any zoom level", function()
     local mine, theirs = {}, {}
     for i = 1, 25 do
-        wow.places[2000 + i] = { name = "Q" .. i, target = "x", start = { 1, 0.5 + i % 5 * 0.012, 0.5 + i / 5 * 0.012 } }
-        theirs[2000 + i] = true
+        wow.places[2000 + i] = { name = "Q" .. i, target = "x", finish = { 1, 0.5 + i % 5 * 0.012, 0.5 + i / 5 * 0.012 } }
+        theirs[i] = Quest(2000 + i, true, { 1, 1 })
     end
-    local a = shared(mine, {}, {}, theirs)
+    local a = shared(mine, theirs)
     a.gamePins = { a:Marker(0.5, 0.5, 24, { questID = 5 }), a:Marker(0.52, 0.52, 24, {}), a:Marker(0.55, 0.51, 24, {}) }
     for _, scale in ipairs({ 0.6, 1, 1.7, 3 }) do
         a.scale = scale
@@ -443,6 +449,15 @@ test("no marker covers another at any zoom level", function()
             if j > 3 then assert(math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2) >= p[3] + q[3], "overlap at scale " .. scale) end
         end end
     end
+end)
+
+test("objective circles are 20 pixels wide and keep clear of other markers", function()
+    local a = shared({}, { Quest(103, false, { 1, 8 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, {}) }
+    local pin = a:OpenMap()[1]
+    eq(pin.w + 2 * -pin.border.points[1][2], 20)
+    local x, y = a:At(pin)
+    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 10, "overlap")
 end)
 
 test("clicking shows the quest and changes nothing", function()
@@ -468,22 +483,22 @@ test("markers made in combat become clickable afterwards", function()
 end)
 
 test("a Questie that changed inside never hides markers", function()
-    local a = shared({}, { Quest(103, false, { 1, 8 }) }, {}, {}, { withQuestie = {} })
+    local a = shared({}, { Quest(103, false, { 1, 8 }) }, { withQuestie = true })
     a.modules.QuestieMap = { questIdFrames = 5 }
     eq(#a:OpenMap(), 1); eq(#a.errors, 0)
 end)
 
 test("report covers versions, party and game quest data, without names", function()
-    local a = pair(); a.offers[103] = true; wow.Run(20)
+    local a = pair()
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.3.0", "Blue: synced, shown true, 2 active, 1 available", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
-        "available: 1, of which from the game: 1", "GetAvailableQuestLines: 1 results", "questID=103", "x=0.200", "GetForceVisibleQuests: function missing", "Blue member: synced" }) do
+    for _, part in ipairs({ "PartyMap 0.4.0", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+        "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end
     for _, private in ipairs({ "Alex", "TheNos", "section failed" }) do assert(not report:find(private, 1, true), private .. " in\n" .. report) end
-    eq(a.requested, 1); eq(#a.errors, 0)
+    eq(report:find("vailable"), nil); eq(#a.errors, 0)
     eq(a.env.PartyMapReport.shown, true)
 end)
 

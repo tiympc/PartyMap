@@ -19,15 +19,14 @@ The CurseForge app offers only files of type **Release** by default. Choose Beta
 
 **See your party's quests on the WoW Forever world map.**
 
-Tick a party member in the small panel on the map, and their quests appear in their own color:
+Tick a party member in the small panel on the map, and their accepted quests appear in their own color:
 
-- **!** quests they can pick up
 - **?** quests they can turn in
 - colored discs for objectives they still need
 
 If you share a quest, a small colored dot appears under your own marker. Hover to compare progress. Click a marker for the quest's details, even for quests you do not have.
 
-**Everyone who wants to share quests needs PartyMap.** Nothing else is required. The game reports few or no quests that a player has yet to pick up; if someone in the party has Questie, their available quests are shared with everyone.
+**Everyone who wants to share quests needs PartyMap.** Nothing else is required. If you use Questie, its own markers stay as they are, and PartyMap's markers keep clear of them.
 
 PartyMap has no settings, no accounts and no servers. It sends quest numbers, progress and quest positions to your party through the game, and nothing else.
 

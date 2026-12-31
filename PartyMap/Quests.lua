@@ -1,4 +1,4 @@
--- Reads the local player's quests and where they are, from the game itself.
+-- Reads the local player's accepted quests and where they are, from the game itself.
 -- A point is { map = uiMapID, x = 0..1, y = 0..1 }. Points travel with the quests, so a player only
 -- needs PartyMap to see everyone else's.
 local _, ns = ...
@@ -7,7 +7,6 @@ ns.Quests = Quests
 
 local SCAN_AGE = 15        -- seconds before positions are read again without any event
 local SCAN_GAP = 1         -- seconds between two reads, however many events arrive
-local LOOKUP_BUDGET = 5    -- milliseconds per call for reading Questie's database
 
 local function plain(value)
     if ns.IsSecret(value) then return nil end
@@ -19,7 +18,7 @@ end
 ---------------------------------------------------------------------------
 
 local zones
-local scan, outdated = { active = {}, available = {}, at = -math.huge }, true
+local scan, outdated = { points = {}, at = -math.huge }, true
 Quests.stats = { scans = 0, slowest = 0, zones = 0 }
 
 -- Every zone below the world map. The list never changes, so it is read once.
@@ -46,37 +45,25 @@ local function toPoint(map, entry)
     return { map = map, x = x, y = y }
 end
 
-local function offered(id)
-    return id and not plain(ns.Try(C_QuestLog.IsOnQuest, id)) and not plain(ns.Try(C_QuestLog.IsQuestFlaggedCompleted, id))
-end
-
--- Reads all zones at once. Anything the game marks as a quest start is available to this player.
+-- Reads all zones at once. Positions of quests the player has not accepted are left out.
 function Quests.Scan()
     if GetTime() - scan.at < (outdated and SCAN_GAP or SCAN_AGE) then return scan end
     outdated = false
     local started = debugprofilestop()
-    local active, available = {}, {}
+    local points = {}
     for _, map in ipairs(getZones()) do
         for _, entry in ipairs(ns.Try(C_QuestLog.GetQuestsOnMap, map) or {}) do
             local id, point = plain(entry.questID), toPoint(map, entry)
             -- A zone can also list quests of its neighbors. Each is read from its own zone.
             if id and point and (not entry.mapID or entry.mapID == map) then
-                if entry.isQuestStart then
-                    if offered(id) then available[id] = available[id] or point end
-                elseif not entry.isMapIndicatorQuest then
-                    active[id] = active[id] or {}
-                    table.insert(active[id], point)
+                if not entry.isQuestStart and not entry.isMapIndicatorQuest then
+                    points[id] = points[id] or {}
+                    table.insert(points[id], point)
                 end
             end
         end
-        for _, entry in ipairs(C_QuestLine and ns.Try(C_QuestLine.GetAvailableQuestLines, map) or {}) do
-            local id, point = plain(entry.questID), toPoint(map, entry)
-            if point and not entry.isHidden and not entry.inProgress and offered(id) then
-                available[id] = available[id] or point
-            end
-        end
     end
-    scan = { active = active, available = available, at = GetTime() }
+    scan = { points = points, at = GetTime() }
     local stats = Quests.stats
     stats.scans, stats.slowest = stats.scans + 1, math.max(stats.slowest, debugprofilestop() - started)
     return scan
@@ -84,14 +71,6 @@ end
 
 function Quests.Invalidate()
     outdated = true
-end
-
--- The game loads a zone's available quests only on request, and answers with QUESTLINE_UPDATE.
-local requested = {}
-function Quests.RequestMap(map)
-    if not map or requested[map] or not C_QuestLine then return end
-    requested[map] = true
-    ns.Try(C_QuestLine.RequestQuestLinesForMap, map)
 end
 
 ---------------------------------------------------------------------------
@@ -130,92 +109,9 @@ function Quests.GetActive()
                 end
             end
             -- Talk-to quests have no objectives and are ready as soon as they are accepted.
-            quests[id] = { ready = ready or #rows == 0, objectives = objectives, points = Quests.Scan().active[id] or {} }
+            quests[id] = { ready = ready or #rows == 0, objectives = objectives, points = Quests.Scan().points[id] or {} }
         end
     end
-    return quests
-end
-
--- Questie's own list of quests this player can pick up. Nil without Questie.
-local function questieAvailable()
-    if not ns.questieReady then return nil end
-    local module = ns.Module("AvailableQuests")
-    local source = module and module.__availableQuests
-    return type(source) == "table" and source or nil
-end
-
-local function pointInArea(area, spawn)
-    local zoneDB = ns.Module("ZoneDB")
-    if spawn[1] == -1 or spawn[2] == -1 then -- inside a dungeon: use its entrance
-        local entrance = (zoneDB:GetDungeonLocation(area) or {})[1]
-        if not entrance then return nil end
-        area, spawn = entrance[1], { entrance[2], entrance[3] }
-    end
-    local map = zoneDB:GetUiMapIdByAreaId(area)
-    if not map then
-        local parent = zoneDB:GetParentZoneId(area)
-        map = parent and zoneDB:GetUiMapIdByAreaId(parent)
-    end
-    return map and toPoint(map, { x = spawn[1] / 100, y = spawn[2] / 100 })
-end
-
-local function firstPoint(getter, ids)
-    local db, fallback = ns.Module("QuestieDB"), nil
-    for _, id in ipairs(ids or {}) do
-        local source = db[getter](db, id)
-        local point
-        for area, spawns in pairs(source and source.spawns or {}) do
-            point = spawns[1] and pointInArea(area, spawns[1])
-            if point then break end
-        end
-        for area, paths in pairs(not point and source and source.waypoints or {}) do -- patrols without a fixed spawn
-            local first = paths[1] and paths[1][1]
-            point = first and type(first[1]) == "number" and first[1] >= 0 and pointInArea(area, first)
-            if point then break end
-        end
-        if point then
-            -- As Questie does, prefer friendly NPCs but never hide the only one.
-            if getter ~= "GetNPC" or db.IsFriendlyToPlayer(source.friendlyToFaction) then return point end
-            fallback = fallback or point
-        end
-    end
-    return fallback
-end
-
-local starts = {} -- quest ID -> point, or false when Questie has no location
-
-function Quests.FindStart(id)
-    if starts[id] == nil then
-        starts[id] = ns.Try(function()
-            local db = ns.Module("QuestieDB")
-            local quest = db.GetQuest(id)
-            if not quest then return nil end
-            local point = firstPoint("GetNPC", quest.Starts.NPC) or firstPoint("GetObject", quest.Starts.GameObject)
-            for _, itemId in ipairs(not point and quest.Starts.Item or {}) do
-                local item = db:GetItem(itemId)
-                point = item and (firstPoint("GetNPC", item.npcDrops) or firstPoint("GetNPC", item.vendors)
-                    or firstPoint("GetObject", item.objectDrops))
-                if point then break end
-            end
-            return point
-        end) or false
-    end
-    return starts[id]
-end
-
--- quests[id] = point. Only quests that the game, or this player's own Questie, reports as available
--- to this player. PartyMap never works out what someone else could pick up.
--- Returns nil, true while there is more of Questie's database to read.
-function Quests.GetAvailable()
-    if loading then return nil end
-    local quests, started = {}, debugprofilestop()
-    for id, isAvailable in pairs(questieAvailable() or {}) do
-        if isAvailable then
-            if starts[id] == nil and debugprofilestop() - started > LOOKUP_BUDGET then return nil, true end
-            quests[id] = Quests.FindStart(id) or nil
-        end
-    end
-    for id, point in pairs(Quests.Scan().available) do quests[id] = point end
     return quests
 end
 

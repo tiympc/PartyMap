@@ -1,4 +1,4 @@
--- Draws the ticked party members' quests on the world map. The local player's own quests already have
+-- Draws the ticked party members' accepted quests on the world map. The local player's own quests already have
 -- markers, from the game or Questie. A quest both players share only adds a colored dot to that marker,
 -- and every other marker moves aside rather than cover one.
 --
@@ -17,6 +17,7 @@ local NEAR_MARKER = 26          -- screen pixels within which an existing marker
 local ANCHOR_CHECK = 0.5        -- seconds between checks for moved or new existing markers
 local MAX_RADIUS = 14           -- the game's pin frames are larger than what they show
 local SLOW_DRAW = 5             -- milliseconds after which drawing takes breaks, as during a zoom
+local OUTLINE = 3               -- around an objective, outside its size
 local DOT = 8
 local BADGE_LEVEL = 2100        -- dots are small and must stay visible between Questie's icons
 local FRAME_LEVEL = 2012        -- above the map, below Questie's icons (2016 and up)
@@ -25,8 +26,7 @@ local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 
 local KINDS = {
     complete =  { order = 1, size = 18, icon = "Interface\\GossipFrame\\ActiveQuestIcon",    text = "Ready to turn in" },
-    available = { order = 2, size = 18, icon = "Interface\\GossipFrame\\AvailableQuestIcon", text = "Available" },
-    objective = { order = 3, size = 11, text = "In progress" },
+    objective = { order = 2, size = 14, text = "In progress" },
 }
 
 local layer
@@ -69,8 +69,6 @@ local function showTooltip(pin)
         local mine = me.active and me.active[quest.id]
         if mine then
             table.insert(quest.lines, 1, { member = me, name = "You", kind = mine.ready and "complete" or "objective" })
-        elseif me.available and me.available[quest.id] then
-            table.insert(quest.lines, 1, { member = me, name = "You", kind = "available" })
         end
         GameTooltip:AddLine(Quests.GetName(quest.id), 1, 0.82, 0)
         for _, entry in ipairs(quest.lines) do
@@ -151,8 +149,8 @@ local function createPin()
     pin.border = pin:CreateTexture(nil, "BACKGROUND")
     pin.border:SetTexture(CIRCLE)
     pin.border:SetVertexColor(0, 0, 0, 0.9)
-    pin.border:SetPoint("TOPLEFT", -3, 3)
-    pin.border:SetPoint("BOTTOMRIGHT", 3, -3)
+    pin.border:SetPoint("TOPLEFT", -OUTLINE, OUTLINE)
+    pin.border:SetPoint("BOTTOMRIGHT", OUTLINE, -OUTLINE)
     pin.disc = pin:CreateTexture(nil, "BORDER")
     pin.disc:SetTexture(CIRCLE)
     pin.disc:SetPoint("TOPLEFT", -2, 2)
@@ -254,9 +252,6 @@ local function eachMarker(visit)
                     visit(member, quest.ready and "complete" or "objective", id, point)
                 end
             end
-            for id, point in pairs(member.available or {}) do
-                if not (member.active and member.active[id]) then visit(member, "available", id, point) end
-            end
         end
     end
 end
@@ -357,9 +352,9 @@ local function findAnchors()
         local frame = type(name) == "string" and _G[name] or name
         local data = type(frame) == "table" and frame.data
         if not data or frame.miniMapIcon or not frame:IsVisible() then return end
-        local kind = (data.Type == "available" or data.Type == "complete") and data.Type or "objective"
+        local kind = data.Type == "complete" and "complete" or "objective"
         local forParty = data.ObjectiveData and data.ObjectiveData.IsPartyObjective
-        local isQuest = data.Type ~= "manual" and not forParty
+        local isQuest = data.Type ~= "manual" and data.Type ~= "available" and not forParty -- the others only take up space
         add(frame, isQuest and data.Id or nil, isQuest and kind or nil)
     end
     for _, names in pairs(questie and questie.questIdFrames or {}) do
@@ -396,7 +391,6 @@ end
 
 -- True if the local player is at the same step: everything the member still needs, they need too.
 local function sameStep(entry, me)
-    if entry.kind == "available" then return me.available and me.available[entry.questId] and true or false end
     local mine, theirs = me.active and me.active[entry.questId], entry.member.active[entry.questId]
     if not mine or mine.ready ~= theirs.ready then return false end
     if theirs.ready then return true end
@@ -407,8 +401,7 @@ local function sameStep(entry, me)
 end
 
 local function samePlace(entry, me)
-    local points = entry.kind == "available" and { me.available[entry.questId] } or me.active[entry.questId].points
-    for _, point in ipairs(points) do
+    for _, point in ipairs(me.active[entry.questId].points) do
         if point.map == entry.point.map and math.abs(point.x - entry.point.x) < SAME_PLACE
             and math.abs(point.y - entry.point.y) < SAME_PLACE then return true end
     end
@@ -519,7 +512,7 @@ function Map.Draw()
             stats.shared = stats.shared + 1
         end
         for _, item in ipairs(cluster(separate)) do
-            local radius = KINDS[item.entries[1].kind].size / 2 + 2
+            local radius = KINDS[item.entries[1].kind].size / 2 + OUTLINE
             local x, y = space.Find(item.x, item.y, radius)
             if x ~= item.x or y ~= item.y then stats.moved = stats.moved + 1 end
             item.x, item.y = x, y
@@ -548,7 +541,6 @@ local function onUpdate()
     local map, scale = WorldMapFrame:GetMapID(), WorldMapFrame:GetCanvasScale()
     local width, height = canvas:GetSize()
     if not map or not scale or scale <= 0 or width <= 0 then return end
-    if map ~= lastMap then Quests.RequestMap(map) end
     if map ~= lastMap or scale ~= lastScale or width ~= lastWidth or height ~= lastHeight then
         lastMap, lastScale, lastWidth, lastHeight = map, scale, width, height
         Map.dirty = true

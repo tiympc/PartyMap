@@ -55,7 +55,7 @@ function Widget:IsShown() return self.shown end
 local SECRET = setmetatable({}, { __tostring = function() error("secret value was read") end })
 wow.SECRET = SECRET
 
--- options: name, fullName, sender, questie (table of globals), log, available
+-- options: name, fullName, sender, questie (table of globals), log, offers (quests the game says can be picked up)
 function wow.NewClient(options)
     local client = { options = options, name = options.name, events = {}, tickers = {}, prints = {},
         log = options.log or {}, offers = options.offers or {}, online = true, sentAt = {}, allowance = 10, allowanceAt = wow.now, errors = {} }
@@ -90,17 +90,7 @@ function wow.NewClient(options)
     env.geterrorhandler = function() return function(err) client.errors[#client.errors + 1] = err end end
     env.GetLocale = function() return "enUS" end
     env.GetBuildInfo = function() return "1.60.1", "71346", "", 16001 end
-    env.C_QuestLine = {
-        RequestQuestLinesForMap = function(map) client.requested = map end,
-        GetAvailableQuestLines = function(map)
-            local list = {}
-            for id in pairs(client.offers) do
-                local place = wow.places[id].start
-                if place[1] == map then list[#list + 1] = { questID = id, x = place[2], y = place[3], questName = "Title" } end
-            end
-            return list
-        end,
-    }
+    env.C_QuestLine = setmetatable({}, { __index = function(_, key) error("available quests were read: " .. key) end })
     env.C_Timer = { After = function(delay, fn) client.tickers[#client.tickers + 1] = { period = math.huge, at = wow.now + delay, fn = fn } end,
         NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
     env.SlashCmdList, env.SOUNDKIT, env.PlaySound = {}, { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }, function() end
@@ -190,6 +180,10 @@ function wow.NewClient(options)
                 for _, at in ipairs(place and (q.complete and { place.finish } or place.targets) or {}) do
                     if at[1] == map then list[#list + 1] = { questID = q.questID, mapID = map, x = at[2], y = at[3], inProgress = not q.complete } end
                 end
+            end
+            for id in pairs(client.offers) do
+                local at = wow.places[id].start
+                if at[1] == map then list[#list + 1] = { questID = id, mapID = map, x = at[2], y = at[3], isQuestStart = true } end
             end
             return list
         end,

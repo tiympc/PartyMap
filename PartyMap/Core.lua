@@ -1,7 +1,7 @@
 -- PartyMap: see your party's quests on the world map.
 local ADDON, ns = ...
 
-ns.version = "0.3.0"
+ns.version = "0.4.0"
 
 -- Slot 1 is always the local player. The others stay with a member for the whole party session.
 ns.COLORS = {
@@ -112,7 +112,7 @@ ns.On("PLAYER_LOGIN", function()
         api.RegisterOnReady(function()
             ns.questieReady = true
             ns.Log("Questie ready")
-            ns.Sync.QuestsChanged()
+            ns.Refresh()
         end)
     end
 end)

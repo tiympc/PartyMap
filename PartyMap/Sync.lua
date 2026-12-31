@@ -17,11 +17,8 @@ local HELLO_INTERVAL = 10
 
 local byKey = {}               -- roster key -> member
 local slots = {}               -- roster key -> color slot, kept for the whole party session
-local queue = {}               -- outgoing { section = "A"|"V"|nil, text = string }
-local own = {
-    A = { seq = 0, encode = Protocol.EncodeActive, read = Quests.GetActive },
-    V = { seq = 0, encode = Protocol.EncodeAvailable, read = Quests.GetAvailable },
-}
+local queue = {}               -- outgoing { text = string, isSnapshot = boolean }
+local own = { seq = 0 }        -- the last snapshot sent: seq and data
 local tokens, sent, received, failed = BURST, 0, 0, 0
 local pausedUntil, helloAt, resendAt, checkAt, heartbeatAt, lastHello = 0, nil, nil, nil, 0, -HELLO_INTERVAL
 local rosterRetry
@@ -78,8 +75,8 @@ local function channel()
 end
 
 local function forget(member)
-    member.active, member.available, member.seqA, member.seqV = nil, nil, nil, nil
-    member.partsA, member.partsV, member.heardAt, member.protocol = nil, nil, nil, nil
+    member.active, member.seq, member.parts = nil, nil, nil
+    member.heardAt, member.protocol = nil, nil
 end
 
 local function chooseSlot(member, members)
@@ -182,39 +179,29 @@ end
 -- Sending
 ---------------------------------------------------------------------------
 
-local function dropQueued(section)
-    for i = #queue, 1, -1 do
-        if queue[i].section == section then table.remove(queue, i) end
+local function enqueueSnapshot()
+    if not own.data then return end
+    for i = #queue, 1, -1 do -- never finish sending an outdated snapshot
+        if queue[i].isSnapshot then table.remove(queue, i) end
+    end
+    own.seq = (own.seq == 0 and firstSeq or own.seq) + 1
+    for _, text in ipairs(Protocol.Split(own.seq, own.data)) do
+        queue[#queue + 1] = { text = text, isSnapshot = true }
     end
 end
 
-local function enqueueSection(section)
-    local state = own[section]
-    if not state.data then return end
-    dropQueued(section) -- never finish sending an outdated snapshot
-    state.seq = (state.seq == 0 and firstSeq or state.seq) + 1
-    for _, text in ipairs(Protocol.Split(section, state.seq, state.data)) do
-        queue[#queue + 1] = { section = section, text = text }
-    end
-end
-
--- Active quests go first. They change most often and matter most.
 local function shareChanges(force)
     local me = Sync.members[1]
     if not me then return end -- the game has not told us who we are yet
-    for _, section in ipairs({ "A", "V" }) do
-        local state = own[section]
-        local quests, unfinished = state.read()
-        if unfinished then checkAt = 0 end -- continue at the next tick
-        local data = quests and state.encode(quests)
-        if data then me[section == "A" and "active" or "available"] = quests end
-        if data and data ~= state.data then
-            state.data = data
-            if inParty() then enqueueSection(section) end
-            ns.Refresh()
-        elseif force then
-            enqueueSection(section) -- the last known quests, if the game cannot answer right now
-        end
+    local quests = Quests.GetActive()
+    local data = quests and Protocol.EncodeActive(quests)
+    if data then me.active = quests end
+    if data and data ~= own.data then
+        own.data = data
+        if inParty() then enqueueSnapshot() end
+        ns.Refresh()
+    elseif force then
+        enqueueSnapshot() -- the last known quests, if the game cannot answer right now
     end
 end
 
@@ -260,7 +247,7 @@ local function tick()
     if not inParty() then return end
     if now >= heartbeatAt and #queue == 0 then
         heartbeatAt = now + HEARTBEAT
-        queue[1] = { text = Protocol.Heartbeat(own.A.seq, own.V.seq) }
+        queue[1] = { text = Protocol.Heartbeat(own.seq) }
     end
     pump(now)
 
@@ -289,12 +276,11 @@ local function requestQuests()
 end
 
 local function receivePart(member, message)
-    local seqField, partsField = "seq" .. message.section, "parts" .. message.section
-    if member[seqField] == message.seq then return end -- already complete
-    local parts = member[partsField]
+    if member.seq == message.seq then return end -- already complete
+    local parts = member.parts
     if not parts or parts.seq ~= message.seq or parts.total ~= message.total then
         parts = { seq = message.seq, total = message.total, count = 0 }
-        member[partsField] = parts
+        member.parts = parts
     end
     if not parts[message.part] then
         parts[message.part] = message.data
@@ -302,15 +288,13 @@ local function receivePart(member, message)
     end
     if parts.count < parts.total then return end
 
-    member[partsField] = nil
-    local decode = message.section == "A" and Protocol.DecodeActive or Protocol.DecodeAvailable
-    local quests = decode(table.concat(parts, "", 1, parts.total))
+    member.parts = nil
+    local quests = Protocol.DecodeActive(table.concat(parts, "", 1, parts.total))
     if not quests then
-        ns.Log("unreadable snapshot " .. message.section)
+        ns.Log("unreadable snapshot")
         return
     end
-    member[seqField] = message.seq
-    member[message.section == "A" and "active" or "available"] = quests
+    member.seq, member.active = message.seq, quests
     ns.Refresh()
 end
 
@@ -337,9 +321,7 @@ local function onMessage(prefix, text, _, sender)
         receivePart(member, message)
     elseif message.type == "heartbeat" then
         -- 0 means they have nothing to share yet, for example during a loading screen.
-        if (message.A > 0 and message.A ~= member.seqA) or (message.V > 0 and message.V ~= member.seqV) then
-            requestQuests()
-        end
+        if message.seq > 0 and message.seq ~= member.seq then requestQuests() end
     end
 end
 
@@ -355,11 +337,8 @@ function Sync.Start()
         ns.On(event, Sync.UpdateRoster)
     end
     for _, event in ipairs({ "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "QUEST_LOG_UPDATE",
-        "QUEST_POI_UPDATE", "QUESTLINE_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+        "QUEST_POI_UPDATE", "PLAYER_ENTERING_WORLD" }) do
         ns.On(event, Sync.QuestsChanged)
-    end
-    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
-        ns.On(event, function() Quests.RequestMap(ns.Try(C_Map.GetBestMapForUnit, "player")) end)
     end
     ns.On("QUEST_DATA_LOAD_RESULT", function() ns.Map.dirty = true end) -- a tooltip may be waiting for text
     Sync.UpdateRoster()

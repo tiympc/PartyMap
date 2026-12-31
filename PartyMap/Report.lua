@@ -65,21 +65,6 @@ local function list(add, results)
     end
 end
 
-local function idList(ids)
-    table.sort(ids)
-    local shown = {}
-    for i = 1, math.min(#ids, MAX_LISTED) do shown[i] = ids[i] end
-    return #ids .. (#ids > 0 and " (" .. table.concat(shown, " ") .. (#ids > MAX_LISTED and " ..." or "") .. ")" or "")
-end
-
-local function startsOn(quests, map)
-    local ids = {}
-    for id, point in pairs(quests) do
-        if point.map == map then ids[#ids + 1] = id end
-    end
-    return ids
-end
-
 local function currentMap()
     if WorldMapFrame:IsShown() then return WorldMapFrame:GetMapID() end
     return C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -107,8 +92,8 @@ local function build(map)
     end)
     section("party", function()
         for _, member in ipairs(ns.Sync.members) do
-            add(("%s: %s, shown %s, %d active, %d available, heard %s"):format(member.color.name, ns.Sync.GetStatus(member),
-                tostring(ns.IsShown(member)), count(member.active), count(member.available),
+            add(("%s: %s, shown %s, %d quests, heard %s"):format(member.color.name, ns.Sync.GetStatus(member),
+                tostring(ns.IsShown(member)), count(member.active),
                 member.heardAt and ("%.0fs ago"):format(GetTime() - member.heardAt) or "never"))
         end
         add(("messages: sent %d, received %d, failed %d, queued %d"):format(ns.Sync.GetStats()))
@@ -120,7 +105,7 @@ local function build(map)
         local reads = ns.Quests.stats
         add(("position reads %d of %d zones, slowest %.1f ms"):format(reads.scans, reads.zones, reads.slowest))
     end)
-    local active, available = ns.Quests.GetActive() or {}, ns.Quests.GetAvailable() or {}
+    local active = ns.Quests.GetActive() or {}
     section("own quests", function()
         for id, quest in pairs(active) do
             local parts = {}
@@ -133,7 +118,6 @@ local function build(map)
             if not quest.points[1] then parts[#parts + 1] = "no position" end
             add(("%d %s %s"):format(id, quest.ready and "ready" or "active", table.concat(parts, " ")))
         end
-        add(("available: %d, of which from the game: %d"):format(count(available), count(ns.Quests.Scan().available)))
     end)
     -- What the game returns for one zone, unfiltered.
     section("game quest data for map " .. text(map), function()
@@ -141,10 +125,7 @@ local function build(map)
             add("no map")
             return
         end
-        add("available here: " .. idList(startsOn(available, map)))
-        local lineApi, logApi = C_QuestLine or {}, C_QuestLog
-        list(add, probe(add, "GetAvailableQuestLines", lineApi.GetAvailableQuestLines, map))
-        list(add, probe(add, "GetForceVisibleQuests", lineApi.GetForceVisibleQuests, map))
+        local logApi = C_QuestLog
         list(add, probe(add, "GetQuestsOnMap", logApi.GetQuestsOnMap, map))
         list(add, probe(add, "TaskQuest.GetQuestsOnMap", C_TaskQuest and C_TaskQuest.GetQuestsOnMap, map))
         for id in pairs(active) do
@@ -194,19 +175,13 @@ local function createWindow()
 end
 
 function Report.Show()
-    local map = currentMap()
-    -- The game loads a zone's available quests on request. Give it a moment to answer.
-    if map and C_QuestLine and C_QuestLine.RequestQuestLinesForMap then pcall(C_QuestLine.RequestQuestLinesForMap, map) end
-    ns.Print("preparing a report...")
-    C_Timer.After(2, ns.Guard(function()
-        local report = build(map)
-        PartyMapDB.report = report -- also written to disk at the next /reload or logout
-        if not frame then createWindow() end
-        frame.box:SetText(report)
-        frame:Show()
-        frame.box:SetFocus()
-        frame.box:HighlightText()
-    end))
+    local report = build(currentMap())
+    PartyMapDB.report = report -- also written to disk at the next /reload or logout
+    if not frame then createWindow() end
+    frame.box:SetText(report)
+    frame:Show()
+    frame.box:SetFocus()
+    frame.box:HighlightText()
 end
 
 SLASH_PARTYMAP1 = "/partymap"
@@ -215,10 +190,9 @@ SlashCmdList.PARTYMAP = ns.Guard(function(input)
         Report.Show()
         return
     end
-    ns.Print(("v%s%s"):format(ns.version, ns.questieReady and ", with available quests from Questie" or ""))
+    ns.Print("v" .. ns.version)
     for _, member in ipairs(ns.Sync.members) do
-        ns.Print(("%s: %s, %d active, %d available"):format(member.name, ns.Sync.StatusText(member),
-            count(member.active), count(member.available)))
+        ns.Print(("%s: %s, %d quests"):format(member.name, ns.Sync.StatusText(member), count(member.active)))
     end
     ns.Print("/partymap report makes a report you can copy.")
 end)

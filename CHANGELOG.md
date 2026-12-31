@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- PartyMap now shows only accepted quests: objectives a party member still needs and quests they can turn in. Quests they could pick up are no longer shared or drawn. Questie's own available quest markers are not affected.
+- Objective circles are about 20% larger.
+- `/partymap report` opens at once.
+- Works together with 0.2.0 and 0.3.0.
+
 ## 0.3.0
 
 - Markers no longer cover each other, Questie's icons or the game's own quest markers.

@@ -1,0 +1,230 @@
+-- A small stand-in for the WoW Forever client. Each client runs the addon in its own environment.
+-- It checks logic only. It cannot show that the real client accepts these calls or how they look.
+local wow = { now = 1000, clients = {}, wire = {} }
+
+local root = arg[0]:match("^(.*)/tests/[^/]*$") or "."
+
+---------------------------------------------------------------------------
+-- Widgets: unknown methods are errors, so typos and missing APIs surface.
+---------------------------------------------------------------------------
+local Widget = {}
+Widget.__index = Widget
+local function newWidget(kind, parent)
+    return setmetatable({ kind = kind, parent = parent, shown = true, scripts = {}, points = {}, children = {}, lines = {} }, Widget)
+end
+for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseClickEnabled", "SetMouseMotionEnabled",
+    "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
+    "SetHighlightTexture", "SetAlpha", "SetWidth" }) do
+    Widget[name] = function() end
+end
+function Widget:CreateTexture() local w = newWidget("Texture", self); return w end
+Widget.CreateFontString = Widget.CreateTexture
+function Widget:SetTexture(t) self.texture = t end
+function Widget:SetDesaturated(v) self.desaturated = v end
+function Widget:SetVertexColor(...) self.color = { ... } end
+function Widget:SetText(t) self.text = t end
+function Widget:SetSize(w, h) self.w, self.h = w, h end
+function Widget:GetSize() return self.w, self.h end
+function Widget:SetHeight(h) self.h = h end
+function Widget:SetScale(s) self.scale = s end
+function Widget:SetFrameLevel(l) self.level = l end
+function Widget:SetPoint(...) self.points[#self.points + 1] = { ... } end
+function Widget:SetAllPoints() end
+function Widget:ClearAllPoints() self.points = {} end
+function Widget:SetScript(name, fn) self.scripts[name] = fn end
+function Widget:RegisterEvent(event) self.client.events[event] = self end
+function Widget:Show() self.shown = true end
+function Widget:Hide() self.shown = false end
+function Widget:SetShown(v) self.shown = v and true or false end
+function Widget:IsShown() return self.shown end
+
+---------------------------------------------------------------------------
+-- Clients
+---------------------------------------------------------------------------
+local SECRET = setmetatable({}, { __tostring = function() error("secret value was read") end })
+wow.SECRET = SECRET
+
+-- options: name, fullName, sender, questie (table of globals), log, available
+function wow.NewClient(options)
+    local client = { options = options, name = options.name, events = {}, tickers = {}, prints = {},
+        log = options.log or {}, online = true, sentAt = {}, allowance = 10, allowanceAt = wow.now, errors = {} }
+    local env = setmetatable({}, { __index = _G })
+    client.env = env
+    env._G = env
+
+    local party = function() return wow.party and wow.party[client] and wow.party or nil end
+    local function unit(token)
+        if token == "player" then return client end
+        local index = tonumber(token:match("^party(%d)$"))
+        local others = {}
+        for _, other in ipairs(party() or {}) do if other ~= client then others[#others + 1] = other end end
+        return others[index]
+    end
+    env.UnitExists = function(token) return unit(token) ~= nil end
+    env.UnitName = function(token) local u = unit(token); if client.secret then return SECRET end; return u and u.name end
+    env.GetUnitName = function(token) local u = unit(token); if client.secret then return SECRET end; return u and (u.options.fullName or u.name) end
+    env.UnitGUID = function(token) local u = unit(token); return u and "Player-1-" .. u.name end
+    env.UnitIsConnected = function(token) local u = unit(token); return u and u.online end
+    env.IsInGroup = function(category) return party() ~= nil and category == nil end
+    env.IsInRaid = function() return party() ~= nil and wow.raid == true end
+    env.LE_PARTY_CATEGORY_INSTANCE = 2
+    env.UNKNOWNOBJECT = "Unknown"
+    env.issecretvalue = function(v) return v == SECRET end
+    env.GetTime = function() return wow.now end
+    env.GetServerTime = function() return math.floor(1798000000 + wow.now) end
+    env.debugprofilestop = function() return os.clock() * 1000 end
+    env.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+    env.C_Timer = { NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
+    env.SlashCmdList, env.SOUNDKIT, env.PlaySound = {}, { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }, function() end
+    env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.prints[#client.prints + 1] = text end }
+    env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 } }
+    env.C_Map = { GetMapInfo = function() return { mapType = client.mapType or 3 } end }
+    env.BackdropTemplateMixin = {}
+    client.frames = {}
+    env.CreateFrame = function(kind, name, parent)
+        local w = newWidget(kind, parent)
+        w.client = client
+        client.frames[#client.frames + 1] = w
+        if name then env[name] = w end
+        return w
+    end
+    local tip = newWidget("GameTooltip")
+    env.GameTooltip = tip
+    function tip:SetOwner(owner) self.owner, self.lines = owner, {} end
+    function tip:IsOwned(owner) return self.shown and self.owner == owner end
+    function tip:Hide() self.owner, self.shown = nil, false end
+    function tip:AddLine(text) self.lines[#self.lines + 1] = text end
+    tip.SetText = tip.AddLine
+    function tip:AddDoubleLine(a, b) self.lines[#self.lines + 1] = a .. " | " .. b end
+
+    local canvas = newWidget("Canvas")
+    canvas:SetSize(1002, 668)
+    client.canvas, client.map, client.scale = canvas, options.map or 1, 1
+    env.WorldMapFrame = newWidget("WorldMapFrame")
+    env.WorldMapFrame.GetCanvas = function() return canvas end
+    env.WorldMapFrame.GetCanvasContainer = function() return canvas end
+    env.WorldMapFrame.GetMapID = function() return client.map end
+    env.WorldMapFrame.GetCanvasScale = function() return client.scale end
+
+    env.C_QuestLog = {
+        GetNumQuestLogEntries = function() return #client.log end,
+        GetInfo = function(i) return client.log[i] end,
+        IsComplete = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.complete or false end end return false end,
+        ReadyForTurnIn = function() return nil end,
+        IsFailed = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.failed or false end end return false end,
+        GetQuestObjectives = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.objectives end end end,
+    }
+    -- The limits the real client applies: 255 bytes, a burst of 10, then one message per second.
+    env.C_ChatInfo = {
+        RegisterAddonMessagePrefix = function(prefix) assert(#prefix <= 16); client.prefix = prefix; return 0 end,
+        SendAddonMessage = function(prefix, text, channel)
+            assert(#text <= 255, "message too long: " .. #text)
+            assert(not text:find("[%z\1-\31]"), "control character in message")
+            if client.lockdown then return 11 end
+            client.allowance = math.min(10, client.allowance + (wow.now - client.allowanceAt))
+            client.allowanceAt = wow.now
+            if client.allowance < 1 then client.throttled = (client.throttled or 0) + 1; return 3 end
+            client.allowance = client.allowance - 1
+            if not party() then return 5 end
+            wow.wire[#wow.wire + 1] = { from = client, prefix = prefix, text = text, channel = channel }
+            return 0
+        end,
+    }
+    for key, value in pairs(options.questie or {}) do env[key] = value end
+
+    function client:Fire(event, ...)
+        local frame = self.events[event]
+        if frame then frame.scripts.OnEvent(frame, event, ...) end
+    end
+    function client:Load()
+        self.events, self.tickers = {}, {}
+        local ns = {}
+        self.ns = ns
+        for line in io.lines(root .. "/PartyMap/PartyMap.toc") do
+            local file = line:match("^(%w+%.lua)%s*$")
+            if file then assert(loadfile(root .. "/PartyMap/" .. file, "t", env))("PartyMap", ns) end
+        end
+        self:Fire("ADDON_LOADED", "PartyMap")
+        self:Fire("PLAYER_LOGIN")
+        self:Fire("PLAYER_ENTERING_WORLD")
+    end
+    -- Runs the map's OnUpdate as if the world map were open.
+    function client:OpenMap(frames)
+        for _ = 1, frames or 50 do
+            for _, frame in ipairs(self.frames) do
+                if frame.parent == canvas and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, 0.02) end
+            end
+        end
+        local pins = {}
+        for _, frame in ipairs(self.frames) do
+            if frame.entries and frame.shown then pins[#pins + 1] = frame end
+        end
+        return pins
+    end
+    function client:Member(name)
+        for _, member in ipairs(self.ns.Sync.members) do if member.name == name then return member end end
+    end
+    function client:Tooltip(pin)
+        pin.scripts.OnEnter(pin)
+        env.GameTooltip:Show()
+        return table.concat(env.GameTooltip.lines, "\n")
+    end
+    wow.clients[#wow.clients + 1] = client
+    return client
+end
+
+function wow.SetParty(...)
+    local previous = wow.party
+    wow.party = nil
+    local list = { ... }
+    if #list > 1 then
+        for _, client in ipairs(list) do list[client] = true end
+        wow.party = list
+    end
+    local told = {}
+    for _, group in ipairs({ previous or {}, list }) do
+        for _, client in ipairs(group) do
+            if not told[client] and client.ns then told[client] = true; client:Fire("GROUP_ROSTER_UPDATE") end
+        end
+    end
+end
+
+function wow.Run(seconds)
+    local stop = wow.now + seconds
+    while wow.now < stop do
+        wow.now = wow.now + 0.05
+        for _, client in ipairs(wow.clients) do
+            for _, ticker in ipairs(client.online and client.tickers or {}) do
+                if wow.now >= ticker.at then ticker.at = ticker.at + ticker.period; ticker.fn() end
+            end
+        end
+        local wire = wow.wire
+        wow.wire = {}
+        for _, message in ipairs(wire) do
+            wow.total = (wow.total or 0) + 1
+            if not (wow.drop and wow.drop(message)) then
+                for _, client in ipairs(wow.party or {}) do
+                    if client.online and client.prefix == message.prefix then
+                        client:Fire("CHAT_MSG_ADDON", message.prefix, message.text, message.channel,
+                            message.from.options.sender or message.from.options.fullName or message.from.name)
+                    end
+                end
+            end
+        end
+    end
+end
+
+function wow.Reset()
+    wow.clients, wow.wire, wow.party, wow.drop, wow.raid, wow.total = {}, {}, nil, nil, nil, 0
+end
+
+-- A quest log row.
+function wow.Quest(id, complete, ...)
+    local objectives = {}
+    for i, o in ipairs({ ... }) do
+        objectives[i] = { type = o[3] or "monster", numFulfilled = o[1], numRequired = o[2], finished = o[1] >= o[2], text = "x" }
+    end
+    return { questID = id, isHeader = false, isHidden = false, complete = complete, objectives = objectives }
+end
+
+return wow

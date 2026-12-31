@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: PartyMap
+## Notes: See your party's quests on the world map.
+## Author: PartyMap contributors
+## Version: 0.1.0
+## Category: Quests
+## Dependencies: Questie
+## SavedVariables: PartyMapDB
+## X-License: MIT
+
+Core.lua
+Protocol.lua
+Quests.lua
+Sync.lua
+Map.lua
+Panel.lua

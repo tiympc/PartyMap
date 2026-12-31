@@ -553,7 +553,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.4.3", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.0", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

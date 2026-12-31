@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0 (CurseForge)
+
+- First version on CurseForge. The same as test version 0.4.3 below.
+
 ## 0.4.3
 
 - Quest markers are now diamonds instead of circles, so they no longer look like player locations. Player colors are unchanged, and shared quests are still the larger ones.

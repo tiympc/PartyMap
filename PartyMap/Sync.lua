@@ -142,6 +142,7 @@ function Sync.UpdateRoster()
         member.color = ns.COLORS[member.slot]
     end
     rosterRetry = nil
+    if #newcomers > 0 then ns.Log(("roster: %d players"):format(#members)) end
 
     if not inParty() then
         wipe(queue)
@@ -217,6 +218,7 @@ local function send(text)
         return true
     end
     failed = failed + 1
+    ns.Log("send failed: " .. tostring(result))
     return false
 end
 
@@ -260,6 +262,7 @@ local function tick()
         local status = Sync.GetStatus(member)
         if status ~= member.lastStatus then
             member.lastStatus = status
+            ns.Log(("%s member: %s"):format(member.color.name, status))
             ns.Refresh()
         end
     end
@@ -294,7 +297,10 @@ local function receivePart(member, message)
     member[partsField] = nil
     local decode = message.section == "A" and Protocol.DecodeActive or Protocol.DecodeAvailable
     local quests = decode(table.concat(parts, "", 1, parts.total))
-    if not quests then return end
+    if not quests then
+        ns.Log("unreadable snapshot " .. message.section)
+        return
+    end
     member[seqField] = message.seq
     member[message.section == "A" and "active" or "available"] = quests
     ns.Refresh()
@@ -345,5 +351,5 @@ function Sync.Start()
         ns.On(event, Sync.QuestsChanged)
     end
     Sync.UpdateRoster()
-    C_Timer.NewTicker(TICK, tick)
+    C_Timer.NewTicker(TICK, ns.Guard(tick))
 end

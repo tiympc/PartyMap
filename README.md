@@ -16,23 +16,23 @@ Hover over a marker for the quest, the player, its status and their progress. Wh
 
 | | |
 |---|---|
-| PartyMap | 0.1.0 |
+| PartyMap | 0.1.1 |
 | Game | WoW Forever 1.60.1 (interface 16001) only |
 | Requires | [Questie](https://www.curseforge.com/wow/addons/questie) with QuestieDB. Developed against Questie 12.23.0. |
 
-**0.1.0 has not yet been tested in the live game.** It passes simulated two-client tests, and runs against the complete Questie 12.23.0 Forever database.
+**0.1.1 has not yet been tested in the live game.** It passes simulated two-client tests, and runs against the complete Questie 12.23.0 Forever database.
 
 ## Install
 
 Every party member who wants to share quests needs both addons.
 
 1. Install **Questie** from CurseForge or its [GitHub releases](https://github.com/Questie/Questie/releases). Its download contains `Questie` and `QuestieDB`; you need both.
-2. Download [PartyMap-0.1.0.zip](https://github.com/tiympc/PartyMap/releases/download/v0.1.0/PartyMap-0.1.0.zip) and unzip it.
+2. Download [PartyMap-0.1.1.zip](https://github.com/tiympc/PartyMap/releases/download/v0.1.1/PartyMap-0.1.1.zip) and unzip it.
 3. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 
-   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.0/PartyMap/…`.
+   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.1/PartyMap/…`.
 4. Restart the game. On the character screen, open **AddOns** and check that PartyMap, Questie and QuestieDB are enabled.
 
 ## Use
@@ -42,7 +42,14 @@ Join a party and open the world map. The panel is in the lower left corner. Clic
 - You are always yellow. Your own markers are Questie's normal icons, so your checkbox is the same switch as "Show Map Icons" on Questie's map button.
 - Party members are off until you tick them.
 - **(no PartyMap)** means that player's addon has not answered. **(waiting)** means it is still loading.
-- `/partymap` prints the sync status, which helps when reporting a problem.
+- `/partymap` prints the sync status.
+
+## Report a problem
+
+1. Open the world map to the zone with the problem and type `/partymap report`.
+2. After two seconds a window opens with the text selected. Press **Ctrl+C** (**Cmd+C** on a Mac) and paste it into your message.
+
+The report has version numbers, sync status, quest numbers and positions, and any PartyMap errors. Players appear by color, not name. The addon cannot send it anywhere; you decide who gets it. After a `/reload` or logout, the latest report is also in `WTF/Account/<account>/SavedVariables/PartyMap.lua`, where your saved checkbox choices do include player names.
 
 ## Good to know
 

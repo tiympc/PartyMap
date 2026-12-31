@@ -8,6 +8,9 @@ local passed, failures = 0, 0
 local function test(name, fn)
     wow.Reset()
     local ok, err = xpcall(fn, debug.traceback)
+    for _, c in ipairs(ok and not name:find("^errors") and wow.clients or {}) do
+        if c.errors[1] then ok, err = false, "Lua error in " .. c.name .. ": " .. tostring(c.errors[1]) end
+    end
     if ok then passed = passed + 1 else failures = failures + 1; print("FAIL " .. name .. "\n  " .. err) end
 end
 local function eq(actual, expected, what)
@@ -291,8 +294,30 @@ test("raids pause sharing", function()
 end)
 
 test("status command runs", function()
-    local a = pair(); a.env.SlashCmdList.PARTYMAP(); assert(#a.prints >= 4)
-    eq(a.ns.lastError, nil)
+    local a = pair(); a.env.SlashCmdList.PARTYMAP(""); assert(#a.prints >= 4)
+    eq(a.ns.lastError, nil); eq(#a.errors, 0)
+end)
+
+test("report covers versions, party and game quest data, without names", function()
+    local a = pair()
+    a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
+    a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
+    local report = a.env.PartyMapDB.report
+    for _, part in ipairs({ "PartyMap 0.1.1", "Blue: synced, shown true, 2 active, 1 available", "102 active 1/5",
+        "GetAvailableQuestLines: 1 results", "questID=33", "x=0.250", "GetForceVisibleQuests: function missing", "Blue member: synced" }) do
+        assert(report:find(part, 1, true), part .. " not in\n" .. report)
+    end
+    for _, private in ipairs({ "Alex", "TheNos", "section failed" }) do assert(not report:find(private, 1, true), private .. " in\n" .. report) end
+    eq(a.requested, 1); eq(#a.errors, 0)
+    eq(a.env.PartyMapReport.shown, true)
+end)
+
+test("errors reach both the game and the report", function()
+    local a = pair()
+    a.ns.Sync.FindSender = function() error("boom") end
+    for _ = 1, 3 do a:Fire("CHAT_MSG_ADDON", "PartyMap1", "H:1:x", "PARTY", "TheNos") end
+    a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
+    assert(#a.errors >= 3); assert(a.env.PartyMapDB.report:find("%dx .-boom"))
 end)
 
 print(("%d passed, %d failed"):format(passed, failures))

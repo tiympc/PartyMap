@@ -68,8 +68,8 @@ local function createRow(index)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    row:SetScript("OnClick", onClick)
-    row:SetScript("OnEnter", onEnter)
+    row:SetScript("OnClick", ns.Guard(onClick))
+    row:SetScript("OnEnter", ns.Guard(onEnter))
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return row
 end

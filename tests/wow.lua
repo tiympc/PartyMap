@@ -14,7 +14,8 @@ local function newWidget(kind, parent)
 end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseClickEnabled", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
-    "SetHighlightTexture", "SetAlpha", "SetWidth" }) do
+    "SetHighlightTexture", "SetAlpha", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
+    "SetFocus", "HighlightText" }) do
     Widget[name] = function() end
 end
 function Widget:CreateTexture() local w = newWidget("Texture", self); return w end
@@ -74,7 +75,17 @@ function wow.NewClient(options)
     env.GetServerTime = function() return math.floor(1798000000 + wow.now) end
     env.debugprofilestop = function() return os.clock() * 1000 end
     env.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
-    env.C_Timer = { NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
+    env.unpack, env.UIParent = table.unpack, newWidget("UIParent")
+    env.debugstack = function() return "stack" end
+    env.geterrorhandler = function() return function(err) client.errors[#client.errors + 1] = err end end
+    env.GetLocale = function() return "enUS" end
+    env.GetBuildInfo = function() return "1.60.1", "71346", "", 16001 end
+    env.C_QuestLine = {
+        RequestQuestLinesForMap = function(map) client.requested = map end,
+        GetAvailableQuestLines = function() return { { questID = 33, x = 0.25, y = 0.5, questName = "Title" } } end,
+    }
+    env.C_Timer = { After = function(delay, fn) client.tickers[#client.tickers + 1] = { period = math.huge, at = wow.now + delay, fn = fn } end,
+        NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
     env.SlashCmdList, env.SOUNDKIT, env.PlaySound = {}, { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }, function() end
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.prints[#client.prints + 1] = text end }
     env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 } }

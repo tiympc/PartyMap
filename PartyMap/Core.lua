@@ -1,7 +1,7 @@
 -- PartyMap: see your party's quests on the world map.
 local ADDON, ns = ...
 
-ns.version = "0.1.0"
+ns.version = "0.1.1"
 
 -- Slot 1 is always the local player. The others stay with a member for the whole party session.
 ns.COLORS = {
@@ -33,6 +33,37 @@ function ns.Try(fn, ...)
     return nil
 end
 
+-- A short history for /partymap report. It never contains names or chat and stays on this computer.
+local MAX_LOG, MAX_ERRORS = 80, 10
+ns.log, ns.errors = {}, {}
+
+function ns.Log(text)
+    table.insert(ns.log, ("%.1f %s"):format(GetTime(), text))
+    if #ns.log > MAX_LOG then table.remove(ns.log, 1) end
+end
+
+local function onError(err)
+    local text = tostring(err)
+    local known = ns.errors[text]
+    if known then
+        known.count = known.count + 1
+    elseif #ns.errors < MAX_ERRORS then
+        known = { text = text, stack = debugstack and debugstack(2, 8, 0) or "", count = 1 }
+        ns.errors[text] = known
+        table.insert(ns.errors, known)
+    end
+    -- Still show it the way the player has chosen to see Lua errors.
+    if geterrorhandler then geterrorhandler()(err) end
+end
+
+-- Wraps a callback so that its errors also end up in the report.
+function ns.Guard(fn)
+    return function(...)
+        local args, count = { ... }, select("#", ...)
+        xpcall(function() fn(unpack(args, 1, count)) end, onError)
+    end
+end
+
 function ns.Print(text)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd91aPartyMap|r: " .. text)
 end
@@ -57,7 +88,7 @@ local handlers = {}
 
 function ns.On(event, handler)
     handlers[event] = handlers[event] or {}
-    table.insert(handlers[event], handler)
+    table.insert(handlers[event], ns.Guard(handler))
     -- An event this client does not know raises an error. Treat it as one that never fires.
     pcall(events.RegisterEvent, events, event)
 end
@@ -80,6 +111,7 @@ ns.On("PLAYER_LOGIN", function()
     if api and api.RegisterOnReady then
         api.RegisterOnReady(function()
             ns.questieReady = true
+            ns.Log("Questie ready")
             ns.Sync.QuestsChanged()
             ns.Refresh()
         end)
@@ -87,21 +119,3 @@ ns.On("PLAYER_LOGIN", function()
         ns.Print("this version of Questie is not supported. Please update Questie.")
     end
 end)
-
-SLASH_PARTYMAP1 = "/partymap"
-SlashCmdList.PARTYMAP = function()
-    local active, available = 0, 0
-    for _ in pairs(ns.Quests.GetActive() or {}) do active = active + 1 end
-    for _ in pairs(ns.Quests.GetAvailable() or {}) do available = available + 1 end
-    ns.Print(("v%s, Questie %s, sharing %d active and %d available quests"):format(
-        ns.version, ns.questieReady and "ready" or "not ready", active, available))
-    ns.Print(("messages sent %d, received %d, failed %d, queued %d"):format(ns.Sync.GetStats()))
-    for _, member in ipairs(ns.Sync.members) do
-        local quests, offers = 0, 0
-        for _ in pairs(member.active or {}) do quests = quests + 1 end
-        for _ in pairs(member.available or {}) do offers = offers + 1 end
-        ns.Print(("%s: %s, %d active, %d available"):format(
-            member.name, ns.Sync.StatusText(member), quests, offers))
-    end
-    if ns.lastError then ns.Print("last error: " .. ns.lastError) end
-end

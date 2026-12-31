@@ -95,7 +95,7 @@ local function createPin()
     pin.icon = pin:CreateTexture(nil, "ARTWORK")
     pin.icon:SetAllPoints()
     pin.dots = {}
-    pin:SetScript("OnEnter", showTooltip)
+    pin:SetScript("OnEnter", ns.Guard(showTooltip))
     pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- Hover only. Clicks and drags must keep reaching the map.
     pin:EnableMouse(true)
@@ -252,7 +252,10 @@ local function cluster(entries)
     return clusters
 end
 
+Map.stats = { draws = 0, slowest = 0, pins = 0, unresolved = 0 }
+
 function Map.Draw()
+    local started = debugprofilestop()
     Map.dirty = false
     pending, nextPending = {}, 1
     local previous = usedPins
@@ -271,6 +274,9 @@ function Map.Draw()
     for i = 1, usedPins do
         if GameTooltip:IsOwned(pins[i]) then showTooltip(pins[i]) end
     end
+    local stats = Map.stats
+    stats.draws, stats.pins, stats.unresolved = stats.draws + 1, usedPins, #pending
+    stats.slowest = math.max(stats.slowest, debugprofilestop() - started)
 end
 
 -- Looks up new quests a few milliseconds at a time so opening the map never stutters.
@@ -304,5 +310,5 @@ end
 function Map.Create()
     layer = CreateFrame("Frame", nil, WorldMapFrame:GetCanvas())
     layer:SetAllPoints()
-    layer:SetScript("OnUpdate", onUpdate)
+    layer:SetScript("OnUpdate", ns.Guard(onUpdate))
 end

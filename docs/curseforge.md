@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Name | PartyMap |
-| Summary | See your party's quests. |
+| Summary | Open your map. Quest together. |
 | Class and category | Addons, Quests & Leveling (additional: Map & Minimap) |
 | License | MIT |
 | Logo | `docs/logo.png` (400 x 400) |
@@ -19,9 +19,9 @@ The CurseForge app offers only files of type **Release** by default. Choose Beta
 
 **See your party's quests at a glance.**
 
-No more asking party members what quests they're on or checking your quest log one quest at a time. PartyMap brings your party's quests directly onto your world map, making it easier to see where everyone needs to go and what you can complete together.
+No more asking party members what quests they're on or checking your quest log one quest at a time.
 
-Each party member has their own color and toggle.
+PartyMap displays your party's quests directly on your world map. Each party member has their own color and a simple checkbox.
 
 * **Diamonds:** Quest objectives.
 * **Larger diamonds:** Shared quests.
@@ -29,13 +29,15 @@ Each party member has their own color and toggle.
 
 Hover to compare progress. Click to view quest details.
 
+### Designed to be simple.
+
+No setup, complicated menus, accounts or external servers. Just install, join a party and open your map.
+
 ### Requirements
 
 * WoW Forever 1.60.1.
 * PartyMap installed by each participating player.
 * Questie is optional.
-
-No configuration, accounts or external servers.
 
 To report an issue, type `/partymap report`.
 

@@ -27,7 +27,7 @@ Hover over a marker for the quest, the player, its status and their progress. Wh
 Every party member who wants to share quests needs both addons.
 
 1. Install **Questie** from CurseForge or its [GitHub releases](https://github.com/Questie/Questie/releases). Its download contains `Questie` and `QuestieDB`; you need both.
-2. Download `PartyMap-0.1.0.zip` and unzip it.
+2. Download [PartyMap-0.1.0.zip](https://github.com/tiympc/PartyMap/releases/download/v0.1.0/PartyMap-0.1.0.zip) and unzip it.
 3. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`

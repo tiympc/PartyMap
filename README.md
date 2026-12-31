@@ -1,34 +1,37 @@
 # PartyMap
 
-See your party's quests.
+**Open your map. Quest together.**
 
-PartyMap adds a small panel to the world map in **WoW Forever**. Tick a party member and their accepted quests appear in their own color:
+### [Download PartyMap 0.1.1](https://github.com/tiympc/PartyMap/releases/download/v0.1.1/PartyMap-0.1.1.zip)
 
-| Marker | Meaning |
-|---|---|
-| **?** | A quest they can turn in |
-| Small colored diamond | An objective they still need on a quest you do not share |
-| Larger colored diamond next to one of your own markers | They are on the same quest as you |
+See your party's quests at a glance.
 
-Hover over a marker for the quest, the player, its status and their progress. The quest's title has the game's usual difficulty color for your level, from gray for trivial to red for very hard. On a shared quest your own progress is listed first. When several players have quests in one place, they share one marker with a colored diamond for each player. Quest markers are never round, so they do not look like the dots that show where players are.
+No more asking party members what quests they're on or checking your quest log one quest at a time.
 
-**Click** a marker for the quest's details, including quests you do not have. If it holds several quests, click again for the next one. **Shift-click** while typing a message to link the quest in chat. Clicking never accepts, abandons or changes a quest.
+PartyMap displays your party's quests directly on your world map. Each party member has their own color and a simple checkbox. Tick it to show their quests. Turn it off anytime.
 
-## Compatibility
+* **Diamonds:** Quest objectives.
+* **Larger diamonds:** Quests you share.
+* **Question marks:** Quests ready to turn in.
 
-| | |
-|---|---|
-| PartyMap | 0.1.1 |
-| Game | WoW Forever 1.60.1 (interface 16001) only |
-| Requires | Nothing else. [Questie](https://github.com/Questie/Questie/releases) is optional. |
+Hover to compare progress. Click to view quest details.
 
-An earlier test version worked in a live two-player session. **The newest changes have only passed simulated tests so far.**
+## Designed to be simple.
+
+No setup, complicated menus, accounts or external servers. Just install, join a party, open your map and tick who you want to see.
+
+## Requirements
+
+* WoW Forever 1.60.1.
+* PartyMap installed by each participating player.
+
+To report an issue, type `/partymap report`.
 
 ## Install
 
 Every party member who wants to share quests needs PartyMap. Installing the same version is best.
 
-1. Download PartyMap from [CurseForge](https://www.curseforge.com/wow/addons/partymap) and unzip it.
+1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.1/PartyMap-0.1.1.zip) and unzip it.
 2. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
@@ -42,8 +45,8 @@ To update, close the game, delete the old `PartyMap` folder and install the new 
 
 Join a party and open the world map. The panel is in the lower left corner. Click a name to show or hide that player's quests; click the title to fold the panel away. Your choices are remembered.
 
-- Party members are off until you tick them. Only other players are listed. Your own quests already have markers, from the game or Questie, and PartyMap leaves those as they are.
-- **Share** appears beside a player whose PartyMap has not answered. It opens your chat box with an invitation for the party already written. Press Enter to send it, or change or close it first. PartyMap never sends chat messages itself.
+- Party members are off until you tick them. Only other players are listed. Your own quests already have markers, and PartyMap leaves those as they are.
+- **Share** appears beside a player whose PartyMap has not answered. It opens your chat box with an invitation for the party already written. Press Enter to send it, or change or close it first. PartyMap never sends chat messages itself. This button is new in 0.1.1 and has only passed simulated tests so far.
 - **(waiting)** means it is still loading. **(version)** means one of you has to update.
 - `/partymap` prints the sync status.
 
@@ -56,7 +59,10 @@ The report has version numbers, sync status, quest numbers and positions, and an
 
 ## Good to know
 
-- PartyMap shows only quests a party member has accepted: what they still need and what they can turn in. It does not share quests they could pick up. If you use Questie, its own available quest markers stay exactly as they are.
+- PartyMap shows only quests a party member has accepted: what they still need and what they can turn in. It does not share quests they could pick up.
+- When several players have quests in one place, they share one marker with a colored diamond for each player. If a marker holds several quests, click again for the next one.
+- **Shift-click** a marker while typing a message to link the quest in chat. Clicking never accepts, abandons or changes a quest.
+- Quest titles have the game's usual difficulty color for your level.
 - A marker that would cover another one moves to the nearest free spot, so it can sit slightly beside the real place.
 - If you and a party member are at different steps of a quest, or need different objectives, they keep their own marker.
 - Clicking opens the game's quest link window and not the quest log. Opening the log from an addon can make Forever block parts of the map during combat.
@@ -76,4 +82,4 @@ tools/package.sh
 
 ## License
 
-[MIT](LICENSE). PartyMap contains no code or artwork from other addons. If Questie is installed, PartyMap looks at where its icons are so that it does not cover them. PartyMap is not affiliated with Questie or Blizzard Entertainment.
+[MIT](LICENSE). PartyMap contains no code or artwork from other addons. PartyMap is not affiliated with Blizzard Entertainment.

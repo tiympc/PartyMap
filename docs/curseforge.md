@@ -10,7 +10,6 @@
 | Source and issues | https://github.com/tiympc/PartyMap |
 | File | `PartyMap-<version>.zip` from the GitHub release |
 | Supported version | Forever, 1.60.1 |
-| Related projects | Questie, optional |
 | Changelog | The version's section in `CHANGELOG.md` |
 
 The CurseForge app offers only files of type **Release** by default. Choose Beta until a version has passed the live test.
@@ -37,7 +36,6 @@ No setup, complicated menus, accounts or external servers. Just install, join a 
 
 * WoW Forever 1.60.1.
 * PartyMap installed by each participating player.
-* Questie is optional.
 
 To report an issue, type `/partymap report`.
 

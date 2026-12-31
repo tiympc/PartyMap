@@ -12,5 +12,4 @@ First version.
 - Larger diamonds mark quests you share. Hover to compare progress.
 - Quest titles use the game's difficulty colors for your level.
 - Click a marker for the quest's details, and shift-click to link it in chat.
-- Works without Questie. If you use it, its own markers stay as they are.
 - `/partymap report` collects what is needed to report a problem.

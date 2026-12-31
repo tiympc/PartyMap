@@ -21,17 +21,17 @@ The CurseForge app offers only files of type **Release** by default. Choose Beta
 
 No more asking party members what quests they're on or checking your quest log one quest at a time.
 
-PartyMap displays your party's quests directly on your world map. Each party member has their own color and a simple checkbox.
+PartyMap displays your party's quests directly on your world map. Each party member has their own color and a simple checkbox. Tick it to show their quests. Turn it off anytime.
 
 * **Diamonds:** Quest objectives.
-* **Larger diamonds:** Shared quests.
+* **Larger diamonds:** Quests you share.
 * **Question marks:** Quests ready to turn in.
 
 Hover to compare progress. Click to view quest details.
 
 ### Designed to be simple.
 
-No setup, complicated menus, accounts or external servers. Just install, join a party and open your map.
+No setup, complicated menus, accounts or external servers. Just install, join a party, open your map and tick who you want to see.
 
 ### Requirements
 

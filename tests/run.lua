@@ -452,14 +452,65 @@ test("inside a dungeon the button shares that dungeon's quests", function()
         { isHeader = true, title = "The Deadmines", questID = 0 }, Quest(500, false, { 0, 1 }), Quest(501, false, { 0, 1 }) }
     a.dungeon, a.map = "Deadmines", 947
     wow.SetParty(a, b, plain); wow.Run(6)
-    eq(zone.shown, true); eq(zone.text, "Share dungeon quests (2)")
-    zone.scripts.OnClick(zone); wow.Run(13)
+    local dungeon = a.env.PartyMapPanel.dungeon
+    eq(dungeon.shown, true); eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.shown, false, "the zone's quests")
+    a.map = 1; a.ns.Refresh(); eq(zone.shown, false, "also while looking at the zone's map"); a.map = 947
+    dungeon.scripts.OnClick(dungeon); wow.Run(13)
     eq(#a.pushed, 2); eq(a.pushed[1], 500); eq(a.pushed[2], 501)
-    a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(zone.shown, false, "no quests for this one")
-    a.dungeon, a.map = nil, 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "outside again")
+    a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(dungeon.shown, false, "no quests for this one")
+    a.dungeon, a.map = nil, 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "outside again"); eq(dungeon.shown, false)
     local Q = a.ns.Quests
     a.dungeon = "Scarlet Monastery - Library"
     eq(Q.IsIn({ header = "Scarlet Monastery" }, Q.GetDungeon()), true); eq(Q.IsIn({ header = "Westfall" }, Q.GetDungeon()), false); eq(Q.IsIn({}, Q.GetDungeon()), false)
+end)
+
+-- Westfall is zone 1. 100 and 600 are its own quests. 103 has a marker there but is marked as a dungeon quest,
+-- and so is 601, which is listed under Westfall. 500 is listed under the dungeon and has no position.
+local function dungeonParty()
+    local a, b, plain, zone = zoneParty()
+    a.log = { { isHeader = true, title = "Westfall", questID = 0 }, Quest(100, false, { 3, 8 }), Quest(600, false, { 0, 1 }), Quest(601, false, { 0, 1 }),
+        { isHeader = true, title = "The Deadmines", questID = 0 }, Quest(103, false, { 0, 1 }), Quest(500, false, { 0, 1 }) }
+    a.log[4].tag, a.log[6].tag, a.log[7].tag = 81, 81, 81
+    wow.SetParty(a, b, plain); wow.Run(6)
+    return a, zone, a.env.PartyMapPanel.dungeon, plain
+end
+
+test("outside a dungeon its quests have their own button", function()
+    local a, zone, dungeon = dungeonParty()
+    eq(zone.text, "Share zone quests (2)"); eq(dungeon.shown, true); eq(dungeon.text, "Share dungeon quests (2)")
+    a.entrances = { { "Deadmines" } }; a.ns.Refresh(); eq(dungeon.text, "Share dungeon quests (3)", "500 belongs to the entrance on this map")
+    dungeon.scripts.OnClick(dungeon); wow.Run(20)
+    eq(table.concat(a.pushed, " "), "103 500 601", "none of the zone's quests")
+    zone.scripts.OnClick(zone); wow.Run(20)
+    eq(table.concat(a.pushed, " "), "103 500 601 100 600", "none of the dungeon's quests")
+    a.map = 2; a.ns.Refresh(); eq(dungeon.shown, false, "another zone")
+    a.map = 1; a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
+    assert(a.env.PartyMapDB.report:find("500 can be shared (dungeon), listed under The Deadmines", 1, true))
+end)
+
+test("only one of the two buttons shares at a time", function()
+    local a, zone, dungeon = dungeonParty()
+    dungeon.scripts.OnClick(dungeon)
+    eq(dungeon.text, "Sharing (2 left)"); eq(zone.text, "Share zone quests (2)"); eq(zone.disabled, true); eq(dungeon.disabled, true)
+    for _ = 1, 5 do zone.scripts.OnClick(zone); wow.Run(1) end
+    eq(#a.pushed, 2); wow.Run(10); eq(#a.pushed, 2, "clicks on the other button must not be kept for later")
+    eq(zone.disabled, false); eq(dungeon.disabled, false)
+end)
+
+test("the two buttons do not overlap and the zone button stays in place", function()
+    local a, zone, dungeon = dungeonParty()
+    local panel, last = a.env.PartyMapPanel, row(a, "Plain")
+    local bottom, height = zone.points[1][3], panel.h
+    assert(dungeon.points[1][3] >= bottom + zone.h + 4, "they overlap")
+    assert(height - dungeon.points[1][3] - dungeon.h >= -last.points[1][3] + last.h + 4, "it covers the last player")
+    a.log[6], a.log[7], a.log[4].tag = nil, nil, nil; a:Fire("QUEST_LOG_UPDATE"); wow.Run(3)
+    eq(dungeon.shown, false); eq(zone.points[1][3], bottom); eq(panel.h, height - 24)
+end)
+
+test("without the game's dungeon marks everything stays with the zone", function()
+    local a, zone, dungeon = dungeonParty()
+    a.env.C_EncounterJournal, a.env.C_QuestLog.GetQuestTagInfo = nil, nil
+    a.ns.Refresh(); eq(zone.text, "Share zone quests (4)"); eq(dungeon.shown, false)
 end)
 
 test("the panel lists only other players and never draws the local player", function()
@@ -734,7 +785,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.1", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.2", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

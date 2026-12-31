@@ -6,7 +6,7 @@ ns.Panel = Panel
 local Sync, Quests = ns.Sync, ns.Quests
 
 local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- BOTTOM is the space under everything
-local FOOTER = 24 -- the row of the zone button, with a gap above it
+local FOOTER = 24 -- the row of the zone or dungeon button, with a gap above it
 local frame, rows = nil, {}
 
 local function onClick(row)
@@ -86,14 +86,15 @@ end
 
 ---------------------------------------------------------------------------
 -- Sharing the zone's quests: the game's own "Share Quest", for each quest on the map being viewed.
--- Inside a dungeon, which has no map, it is each quest for that dungeon.
+-- Dungeon quests have their own button, because a party that is there for the dungeon may not want the
+-- zone's quests. Inside a dungeon, which has no map, only the quests for that dungeon can be shared.
 ---------------------------------------------------------------------------
 
 -- Every shared quest opens a window for the others, and the game turns away a quest that arrives while
 -- they still have one open. So the next one goes out when everybody has answered, or after a short wait.
 local LONGEST_WAIT, SHORTEST_WAIT = 3, 1 -- seconds between two quests
-local ZONE_LOCK = 5 -- seconds the button stays locked after the last quest
--- While sharing: left = quest IDs still to go, id = the one just sent, sentAt, answers = who has answered it,
+local ZONE_LOCK = 5 -- seconds the buttons stay locked after the last quest
+-- While sharing: kind = the button that was clicked, left = quest IDs still to go, id = the one just sent, sentAt, answers = who has answered it,
 -- again = quests already put back for someone who was busy, step = counts up so that old timers do nothing
 local sharing
 
@@ -122,29 +123,44 @@ end
 
 -- A quest belongs to the viewed zone if it has a place there or is listed under the zone in the quest log.
 -- The log also covers quests without a position and quests that are handed in somewhere else.
-local function isHere(quest, map, zone, dungeon)
-    if dungeon then return Quests.IsIn(quest, dungeon) end
-    return isOnMap(quest, map) or zone ~= nil and Quests.IsIn(quest, zone)
-end
-
--- Why the zone button does or does not share a quest, for the report.
-function Panel.Explain(questId, quest, map)
-    if not isHere(quest, map, Quests.GetZone(map), Quests.GetDungeon()) then return "not in this zone" end
-    local ok, reason = canShare(questId)
-    return ok and "can be shared" or reason
-end
-
--- Returns the quests to share and whether they are a dungeon's.
-local function zoneQuests()
-    local list, me = {}, Sync.members[1]
-    if not me or not me.active or not IsInGroup() or IsInRaid() then return list, false end
-    local dungeon, map = Quests.GetDungeon(), WorldMapFrame:GetMapID()
-    local zone = Quests.GetZone(map)
-    for id, quest in pairs(me.active) do
-        if isHere(quest, map, zone, dungeon) and canShare(id) then list[#list + 1] = id end
+-- Returns the button it belongs to, "zone" or "dungeon", or nil if it belongs elsewhere.
+local function kindOf(id, quest, place)
+    if place.dungeon then return Quests.IsIn(quest, place.dungeon) and "dungeon" or nil end
+    local inZone = place.zone ~= nil and Quests.IsIn(quest, place.zone)
+    if inZone or isOnMap(quest, place.map) then
+        if Quests.IsDungeonQuest(id) then return "dungeon" end
+        if inZone then return "zone" end
     end
-    table.sort(list)
-    return list, dungeon ~= nil
+    for _, entrance in ipairs(place.entrances) do
+        if Quests.IsIn(quest, entrance) then return "dungeon" end
+    end
+    return isOnMap(quest, place.map) and "zone" or nil
+end
+
+local function getPlace(map)
+    return { map = map, zone = Quests.GetZone(map), dungeon = Quests.GetDungeon(), entrances = Quests.GetEntrances(map) }
+end
+
+-- Why the buttons do or do not share a quest, for the report.
+function Panel.Explain(questId, quest, map)
+    local kind = kindOf(questId, quest, getPlace(map))
+    if not kind then return "not in this zone" end
+    local ok, reason = canShare(questId)
+    return (ok and "can be shared" or reason) .. (kind == "dungeon" and " (dungeon)" or "")
+end
+
+-- Returns the quests that each button would share.
+local function questsToShare()
+    local lists, me = { zone = {}, dungeon = {} }, Sync.members[1]
+    if not me or not me.active or not IsInGroup() or IsInRaid() then return lists end
+    local place = getPlace(WorldMapFrame:GetMapID())
+    for id, quest in pairs(me.active) do
+        local kind = kindOf(id, quest, place)
+        if kind and canShare(id) then table.insert(lists[kind], id) end
+    end
+    table.sort(lists.zone)
+    table.sort(lists.dungeon)
+    return lists
 end
 
 -- The game's texts for an answer, such as "%s has accepted your quest.", as search patterns. The player's
@@ -224,12 +240,27 @@ end
 ns.On("CHAT_MSG_SYSTEM", onAnswer)
 ns.On("UI_INFO_MESSAGE", function(_, text) onAnswer(text) end)
 
-function Panel.ShareZone()
+-- kind is "zone" or "dungeon"
+function Panel.ShareQuests(kind)
     if sharing then return end
-    local list = zoneQuests()
+    local list = questsToShare()[kind]
     if not list[1] then return end
-    sharing = { left = list, again = {}, step = 0 }
+    sharing = { kind = kind, left = list, again = {}, step = 0 }
     shareNext()
+end
+
+-- Returns whether the button is there. The other button waits while one of them is sharing.
+local function updateShareButton(button, kind, label, quests, collapsed)
+    local running = sharing ~= nil and sharing.kind == kind
+    local shown = not collapsed and (running and IsInGroup() or #quests > 0)
+    button:SetShown(shown)
+    button:SetEnabled(not sharing)
+    if running then
+        button:SetText(sharing.done and "Quests shared" or ("Sharing (%d left)"):format(#sharing.left + 1))
+    else
+        button:SetText(label:format(#quests))
+    end
+    return shown
 end
 
 local SUFFIX = { offline = "offline", missing = "no PartyMap", waiting = "waiting", incompatible = "version" }
@@ -258,16 +289,14 @@ function Panel.Update()
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
     frame.share:SetShown(someoneNeedsInvite())
-    local quests, inDungeon = zoneQuests()
-    local zone = not collapsed and (sharing ~= nil and IsInGroup() or #quests > 0)
-    frame.zone:SetShown(zone)
-    frame.zone:SetEnabled(not sharing)
-    if sharing then
-        frame.zone:SetText(sharing.done and "Quests shared" or ("Sharing (%d left)"):format(#sharing.left + 1))
-    else
-        frame.zone:SetText((inDungeon and "Share dungeon quests (%d)" or "Share zone quests (%d)"):format(#quests))
-    end
-    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + (zone and FOOTER or 0) + (collapsed and 0 or BOTTOM))
+    local quests = questsToShare()
+    local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed)
+    local dungeon = updateShareButton(frame.dungeon, "dungeon", "Share dungeon quests (%d)", quests.dungeon, collapsed)
+    -- The zone button never moves, so it cannot slide under the mouse when the dungeon button goes away.
+    frame.dungeon:ClearAllPoints()
+    frame.dungeon:SetPoint("BOTTOM", 0, BOTTOM + (zone and FOOTER or 0))
+    local buttons = (zone and 1 or 0) + (dungeon and 1 or 0)
+    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + buttons * FOOTER + (collapsed and 0 or BOTTOM))
 end
 
 function Panel.Create()
@@ -309,13 +338,16 @@ function Panel.Create()
     frame.share:SetText("Share addon")
     frame.share:SetScript("OnClick", ns.Guard(Panel.Share))
 
-    frame.zone = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    frame.zone:SetSize(WIDTH - 16, 18)
-    frame.zone:SetPoint("BOTTOM", 0, BOTTOM)
-    frame.zone:SetNormalFontObject("GameFontNormalSmall")
-    frame.zone:SetHighlightFontObject("GameFontHighlightSmall")
-    frame.zone:SetDisabledFontObject("GameFontDisableSmall")
-    frame.zone:SetScript("OnClick", ns.Guard(Panel.ShareZone))
+    for _, kind in ipairs({ "zone", "dungeon" }) do
+        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        button:SetSize(WIDTH - 16, 18)
+        button:SetPoint("BOTTOM", 0, BOTTOM)
+        button:SetNormalFontObject("GameFontNormalSmall")
+        button:SetHighlightFontObject("GameFontHighlightSmall")
+        button:SetDisabledFontObject("GameFontDisableSmall")
+        button:SetScript("OnClick", ns.Guard(function() Panel.ShareQuests(kind) end))
+        frame[kind] = button
+    end
 
     frame.alone = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.alone:SetPoint("TOPLEFT", 8, -HEADER - 3)

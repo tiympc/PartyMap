@@ -101,7 +101,7 @@ function wow.NewClient(options)
         NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
     env.SlashCmdList, env.SOUNDKIT, env.PlaySound = {}, { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }, function() end
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.prints[#client.prints + 1] = text end }
-    env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 } }
+    env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }, QuestTag = { Group = 1, Dungeon = 81 } }
     -- World 947 holds continent 1414, which holds zones 1 (its left half) and 2 (its right half).
     local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 } }
     env.C_Map = {
@@ -188,6 +188,11 @@ function wow.NewClient(options)
         return gap >= 5 and 4 or gap >= 3 and 3 or gap >= -2 and 2 or gap >= -5 and 1 or 0
     end }
     env.GetDifficultyColor = function(difficulty) return wow.difficultyColors[difficulty] end
+    env.C_EncounterJournal = { GetDungeonEntrancesForMap = function(map)
+        local list = {}
+        for i, name in ipairs(client.entrances and client.entrances[map] or {}) do list[i] = { name = name } end
+        return list
+    end }
     env.C_QuestLog = {
         GetNumQuestLogEntries = function() return #client.log end,
         GetInfo = function(i) return client.log[i] end,
@@ -213,6 +218,7 @@ function wow.NewClient(options)
             return list
         end,
         IsPushableQuest = function(id) return not client.unshareable[id] end,
+        GetQuestTagInfo = function(id) for _, q in ipairs(client.log) do if q.questID == id and q.tag then return { tagID = q.tag, tagName = "x" } end end end,
         GetLogIndexForQuestID = function(id) for i, q in ipairs(client.log) do if q.questID == id then return i end end end,
         IsFailed = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.failed or false end end return false end,
         GetQuestObjectives = function(id) for _, q in ipairs(client.log) do if q.questID == id then return q.objectives end end

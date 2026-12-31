@@ -128,6 +128,23 @@ function Quests.GetDungeon()
     return kind == "party" and type(name) == "string" and name ~= "" and simple(name) or nil
 end
 
+-- The names of the dungeons with an entrance on a map, in the same form.
+function Quests.GetEntrances(map)
+    local names = {}
+    local list = map and C_EncounterJournal and ns.Try(C_EncounterJournal.GetDungeonEntrancesForMap, map)
+    for _, entrance in ipairs(type(list) == "table" and list or {}) do
+        local name = plain(entrance.name)
+        if type(name) == "string" and name ~= "" then names[#names + 1] = simple(name) end
+    end
+    return names
+end
+
+-- True for the quests that the game's own quest log marks with "(Dungeon)".
+function Quests.IsDungeonQuest(id)
+    local info = ns.Try(C_QuestLog.GetQuestTagInfo, id)
+    return type(info) == "table" and plain(info.tagID) == Enum.QuestTag.Dungeon
+end
+
 -- The name of the zone on a map, in the same form. Nil for a continent or the whole world.
 function Quests.GetZone(map)
     local info = map and ns.Try(C_Map.GetMapInfo, map)

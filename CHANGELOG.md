@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- **Share dungeon quests** is now a separate button, so a party that is there for the dungeon does not get the zone's quests too. It is there at the entrance and inside the dungeon. **Share zone quests** no longer includes dungeon quests.
+
 ## 0.1.1
 
 - **Share addon** button at the top right of the PartyMap box while someone in your party has no PartyMap. One click posts a short invitation in party chat.

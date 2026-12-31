@@ -18,22 +18,22 @@ Hover over a marker for the quest, the player, its status and their progress. On
 
 | | |
 |---|---|
-| PartyMap | 0.4.0 |
+| PartyMap | 0.4.1 |
 | Game | WoW Forever 1.60.1 (interface 16001) only |
 | Requires | Nothing else. [Questie](https://github.com/Questie/Questie/releases) is optional. |
 
-An earlier version worked in a live two-player session. **The changes in 0.4.0 have only passed simulated tests so far.**
+An earlier version worked in a live two-player session. **The changes in 0.4.1 have only passed simulated tests so far.**
 
 ## Install
 
 Every party member who wants to share quests needs PartyMap 0.2.0 or later. Versions 0.1.x cannot share with it. Installing the same version is best: 0.2.0 and 0.3.0 still show and share available quests among themselves.
 
-1. Download [PartyMap-0.4.0.zip](https://github.com/tiympc/PartyMap/releases/download/v0.4.0/PartyMap-0.4.0.zip) and unzip it.
+1. Download [PartyMap-0.4.1.zip](https://github.com/tiympc/PartyMap/releases/download/v0.4.1/PartyMap-0.4.1.zip) and unzip it.
 2. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 
-   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.4.0/PartyMap/…`.
+   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.4.1/PartyMap/…`.
 3. Restart the game. On the character screen, open **AddOns** and check that PartyMap is enabled.
 
 To update, close the game, delete the old `PartyMap` folder and install the new one the same way. Your choices are kept.

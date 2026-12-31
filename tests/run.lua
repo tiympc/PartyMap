@@ -369,7 +369,8 @@ test("a shared quest adds a dot to the game's own marker", function()
     local badges, markers = split(a:OpenMap())
     eq(#badges, 1); eq(#markers, 0); eq(badges[1].dotCount, 1); eq(badges[1].icon.shown, false)
     local x, y = a:At(badges[1])
-    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10, "the dot covers the marker: " .. x .. " " .. y)
+    eq(badges[1].dots[1].border.w, 10); eq(badges[1].dots[1].w, 8)
+    assert(math.abs(x - 601.2) < 0.1 and y >= 66.8 + 10 + 5, "the dot covers the marker: " .. x .. " " .. y)
     local text = a:Tooltip(badges[1])
     assert(text:find("You | In progress", 1, true) and text:find("2/8", 1, true) and text:find("Bo | In progress", 1, true) and text:find("5/8", 1, true), text)
     a.ns.SetShown(a:Member("Bo"), false); eq(#a:OpenMap(), 0, "toggle")
@@ -451,13 +452,13 @@ test("no marker covers another at any zoom level", function()
     end
 end)
 
-test("objective circles are 20 pixels wide and keep clear of other markers", function()
+test("objective circles are 17 pixels wide and keep clear of other markers", function()
     local a = shared({}, { Quest(103, false, { 1, 8 }) })
     a.gamePins = { a:Marker(0.6, 0.1, 20, {}) }
     local pin = a:OpenMap()[1]
-    eq(pin.w + 2 * -pin.border.points[1][2], 20)
+    eq(pin.w + 2 * -pin.border.points[1][2], 17)
     local x, y = a:At(pin)
-    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 10, "overlap")
+    assert(math.sqrt((x - 601.2) ^ 2 + (y - 66.8) ^ 2) >= 10 + 8.5, "overlap")
 end)
 
 test("clicking shows the quest and changes nothing", function()
@@ -493,7 +494,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.4.0", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.4.1", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- The small dots that mark party members on a quest are about 25% larger.
+- Objective circles are back to their size before 0.4.0.
+
 ## 0.4.0
 
 - PartyMap now shows only accepted quests: objectives a party member still needs and quests they can turn in. Quests they could pick up are no longer shared or drawn. Questie's own available quest markers are not affected.

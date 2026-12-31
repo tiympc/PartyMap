@@ -18,7 +18,7 @@ local ANCHOR_CHECK = 0.5        -- seconds between checks for moved or new exist
 local MAX_RADIUS = 14           -- the game's pin frames are larger than what they show
 local SLOW_DRAW = 5             -- milliseconds after which drawing takes breaks, as during a zoom
 local OUTLINE = 3               -- around an objective, outside its size
-local DOT = 8
+local DOT = 10                  -- including its outline
 local BADGE_LEVEL = 2100        -- dots are small and must stay visible between Questie's icons
 local FRAME_LEVEL = 2012        -- above the map, below Questie's icons (2016 and up)
 local MAX_TOOLTIP_QUESTS = 8
@@ -26,7 +26,7 @@ local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
 
 local KINDS = {
     complete =  { order = 1, size = 18, icon = "Interface\\GossipFrame\\ActiveQuestIcon",    text = "Ready to turn in" },
-    objective = { order = 2, size = 14, text = "In progress" },
+    objective = { order = 2, size = 11, text = "In progress" },
 }
 
 local layer

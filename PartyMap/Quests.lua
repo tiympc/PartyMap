@@ -158,6 +158,20 @@ function Quests.IsIn(quest, place)
     return header ~= nil and header ~= "" and (header:find(place, 1, true) or place:find(header, 1, true)) ~= nil
 end
 
+-- "Stormwind" is part of "Stormwind Stockade", but the quests listed under it are the city's.
+local function isZoneHeader(header)
+    for _, map in ipairs(getZones()) do
+        local zone = Quests.GetZone(map)
+        if zone and zone:find(header, 1, true) then return true end
+    end
+    return false
+end
+
+-- Whether a quest is for a dungeon. Under the heading of a zone, only the quests that the game marks are.
+function Quests.IsForDungeon(id, quest, dungeon)
+    return Quests.IsIn(quest, dungeon) and (Quests.IsDungeonQuest(id) or not isZoneHeader(simple(quest.header)))
+end
+
 ---------------------------------------------------------------------------
 -- Text
 ---------------------------------------------------------------------------

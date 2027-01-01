@@ -120,6 +120,8 @@ local function build(map)
         end
     end)
     section("share zone quests, map " .. text(map), function()
+        local dungeon = ns.Quests.GetDungeon()
+        if dungeon then add("in " .. dungeon) end
         for id, quest in pairs(active) do
             add(("%d %s, listed under %s"):format(id, ns.Panel.Explain(id, quest, map), text(quest.header)))
         end

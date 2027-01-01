@@ -485,6 +485,27 @@ test("inside a dungeon the button shares that dungeon's quests", function()
     eq(Q.IsIn({ header = "Scarlet Monastery" }, Q.GetDungeon()), true); eq(Q.IsIn({ header = "Westfall" }, Q.GetDungeon()), false); eq(Q.IsIn({}, Q.GetDungeon()), false)
 end)
 
+-- As with "Stormwind" and "Stormwind Stockade": the heading of the zone is part of the dungeon's name.
+test("inside a dungeon named after its zone the zone's quests are not shared", function()
+    local a, b, plain, zone = zoneParty()
+    a.log = { { isHeader = true, title = "Westfall", questID = 0 }, Quest(100, false, { 3, 8 }), Quest(600, false, { 0, 1 }), Quest(601, false, { 0, 1 }),
+        { isHeader = true, title = "Westfall Mines", questID = 0 }, Quest(500, false, { 0, 1 }),
+        { isHeader = true, title = "Dusk", questID = 0 }, Quest(102, false, { 0, 1 }) }
+    a.log[4].tag = 81 -- a dungeon quest that is listed under the zone
+    a.dungeon = "Westfall Mines"
+    wow.SetParty(a, b, plain); wow.Run(6)
+    local dungeon = a.env.PartyMapPanel.dungeon
+    eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.shown, false)
+    a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
+    local report = a.env.PartyMapDB.report
+    for _, line in ipairs({ "in westfall mines", "100 not in this zone, listed under Westfall", "500 can be shared (dungeon)", "601 can be shared (dungeon)" }) do
+        assert(report:find(line, 1, true), line .. " not in\n" .. report)
+    end
+    dungeon.scripts.OnClick(dungeon); wow.Run(20); eq(table.concat(a.pushed, " "), "500 601")
+    a.dungeon = "Westfall"; a.ns.Refresh(); eq(dungeon.text, "Share dungeon quests (2)", "the game gives the zone's name")
+    a.dungeon = "Duskwood Crypt"; a.ns.Refresh(); eq(dungeon.shown, false, "a heading that is only part of the zone's name")
+end)
+
 -- Westfall is zone 1. 100 and 600 are its own quests. 103 has a marker there but is marked as a dungeon quest,
 -- and so is 601, which is listed under Westfall. 500 is listed under the dungeon and has no position.
 local function dungeonParty()
@@ -806,7 +827,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.3", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.4", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

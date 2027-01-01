@@ -2,7 +2,7 @@
 
 **Open your map. Quest together.**
 
-### [Download PartyMap 0.1.3](https://github.com/tiympc/PartyMap/releases/download/v0.1.3/PartyMap-0.1.3.zip)
+### [Download PartyMap 0.1.4](https://github.com/tiympc/PartyMap/releases/download/v0.1.4/PartyMap-0.1.4.zip)
 
 Stop asking your party which quests they're on or checking your quest log to see which quests you share.
 
@@ -20,12 +20,12 @@ To report an issue, type `/partymap report`.
 
 Every party member who wants to share quests needs PartyMap. Installing the same version is best.
 
-1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.3/PartyMap-0.1.3.zip) and unzip it.
+1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.4/PartyMap-0.1.4.zip) and unzip it.
 2. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 
-   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.3/PartyMap/…`.
+   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.4/PartyMap/…`.
 3. Restart the game. On the character screen, open **AddOns** and check that PartyMap is enabled.
 
 To update, close the game, delete the old `PartyMap` folder and install the new one the same way. Your choices are kept.

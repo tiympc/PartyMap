@@ -130,14 +130,14 @@ end
 -- The log also covers quests without a position and quests that are handed in somewhere else.
 -- Returns the button it belongs to, "zone" or "dungeon", or nil if it belongs elsewhere.
 local function kindOf(id, quest, place)
-    if place.dungeon then return Quests.IsIn(quest, place.dungeon) and "dungeon" or nil end
+    if place.dungeon then return Quests.IsForDungeon(id, quest, place.dungeon) and "dungeon" or nil end
     local inZone = place.zone ~= nil and Quests.IsIn(quest, place.zone)
     if inZone or isOnMap(quest, place.map) then
         if Quests.IsDungeonQuest(id) then return "dungeon" end
         if inZone then return "zone" end
     end
     for _, entrance in ipairs(place.entrances) do
-        if Quests.IsIn(quest, entrance) then return "dungeon" end
+        if Quests.IsForDungeon(id, quest, entrance) then return "dungeon" end
     end
     return isOnMap(quest, place.map) and "zone" or nil
 end

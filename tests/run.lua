@@ -373,14 +373,27 @@ test("Share zone quests offers each quest on this map, one at a time", function(
     eq(#a.said, 1); eq(a.said[1].text, "Shared 2 quests via PartyMap")
 end)
 
-test("sharing quests posts one short note, only for players without PartyMap", function()
+test("sharing quests ends with one short note, only for players without PartyMap", function()
     local a, b, plain, zone = zoneParty()
     wow.SetParty(a, b, plain); wow.Run(25); eq(#a.said, 0)
-    zone.scripts.OnClick(zone)
-    eq(#a.said, 1, "with the click, not later"); eq(a.said[1].text, "Shared 2 quests via PartyMap"); eq(a.said[1].type, "PARTY")
-    wow.Run(15); eq(#a.said, 1, "one note for the whole list"); eq(#a.pushed, 2)
+    zone.scripts.OnClick(zone); eq(#a.pushed, 1); eq(#a.said, 0, "not before the quests")
+    wow.Run(4); eq(#a.pushed, 2); eq(#a.said, 0, "not while the last quest is still open")
+    wow.Run(11); eq(#a.said, 1, "one note for the whole list"); eq(a.said[1].after, 2, "after the last quest")
+    eq(a.said[1].text, "Shared 2 quests via PartyMap"); eq(a.said[1].type, "PARTY"); eq(#a.pushed, 2)
     zone.scripts.OnClick(zone); wow.Run(15); eq(#a.pushed, 4); eq(#a.said, 1, "not again within a minute")
-    wow.Run(40); a.map = 2; a.ns.Refresh(); zone.scripts.OnClick(zone); eq(#a.said, 2); eq(a.said[2].text, "Shared 1 quest via PartyMap")
+    wow.Run(40); a.map = 2; a.ns.Refresh(); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.said, 2); eq(a.said[2].text, "Shared 1 quest via PartyMap")
+end)
+
+test("the note counts what really went out, and stays away after leaving the party", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(6); zone.scripts.OnClick(zone)
+    a:Fire("CHAT_MSG_SYSTEM", "Plain is busy."); wow.Run(20)
+    eq(table.concat(a.pushed, " "), "100 103 100"); eq(#a.said, 1); eq(a.said[1].after, 3); eq(a.said[1].text, "Shared 2 quests via PartyMap", "a repeated quest counts once")
+    wow.Run(60); zone.scripts.OnClick(zone); a.log = { Quest(100, false, { 3, 8 }) }; a:Fire("QUEST_LOG_UPDATE"); wow.Run(20)
+    eq(#a.said, 2); eq(a.said[2].text, "Shared 1 quest via PartyMap", "the dropped quest never went out")
+    wow.Run(60); zone.scripts.OnClick(zone); eq(#a.pushed, 5); wow.SetParty(a); wow.Run(20); eq(#a.said, 2, "left the party")
+    wow.SetParty(a, b, plain); wow.Run(60); zone.scripts.OnClick(zone); eq(#a.pushed, 6); a.env.IsInRaid = function() return true end
+    wow.Run(20); eq(#a.said, 2, "the party became a raid")
 end)
 
 test("no note when everyone has PartyMap or the game limits chat", function()
@@ -389,7 +402,7 @@ test("no note when everyone has PartyMap or the game limits chat", function()
     wow.SetParty(a, b, plain); wow.Run(6); a.lockdown = true
     local prints = #a.prints
     zone.scripts.OnClick(zone); wow.Run(12); eq(#a.pushed, 3, "the quests still go out"); eq(#a.said, 0); eq(#a.prints, prints)
-    a.lockdown = false; wow.Run(5); eq(#a.said, 0, "not sent afterwards"); zone.scripts.OnClick(zone); eq(#a.said, 1, "a refused note does not count")
+    a.lockdown = false; wow.Run(5); eq(#a.said, 0, "not sent afterwards"); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.said, 1, "a refused note does not count")
 end)
 
 test("Share zone quests leaves out what cannot be shared or everyone has", function()
@@ -924,7 +937,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.5", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.6", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

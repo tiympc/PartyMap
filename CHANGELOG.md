@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- The line "Shared 5 quests via PartyMap" now appears in party chat after the last quest has been shared, so it no longer gets lost above the game's messages about each quest.
+
 ## 0.1.5
 
 - PartyMap now works without anyone else installing it: tick a party member to see the quests you both have, with their progress, on your map. Once they have PartyMap too, you see all of their quests.

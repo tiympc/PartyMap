@@ -268,7 +268,7 @@ function wow.NewClient(options)
     -- The limits the real client applies: 255 bytes, a burst of 10, then one message per second.
     env.C_ChatInfo = {
         InChatMessagingLockdown = function() return client.lockdown or false end,
-        SendChatMessage = function(text, kind) client.said[#client.said + 1] = { text = text, type = kind } end,
+        SendChatMessage = function(text, kind) client.said[#client.said + 1] = { text = text, type = kind, after = #client.pushed } end,
         RegisterAddonMessagePrefix = function(prefix) assert(#prefix <= 16); client.prefix = prefix; return 0 end,
         SendAddonMessage = function(prefix, text, channel)
             assert(#text <= 255, "message too long: " .. #text)

@@ -354,12 +354,14 @@ local function play(seed, length)
             wow.Run(pick({ 0.1, 0.5, 2, 6 }))
             for _, o in ipairs(world.addons) do
                 local said = #o.said - before[o].said
-                if o == c and clicked == "quests" then
-                    assert(said <= 1 and (said == 0 or o.said[#o.said].text:find("^Shared %d+ quests? via PartyMap$")), "sharing quests posted " .. said)
-                else
-                    assert(said == (o == c and clicked == "share" and 1 or 0), o.name .. " posted without a click, or a click posted " .. said)
-                end
                 assert(#o.pushed == before[o].pushed or allowed[o], o.name .. " shared quests without a click")
+                for i = before[o].said + 1, #o.said do -- one note for each click on a quest button, after its last quest
+                    if o.said[i].text:find("^Shared [1-9]%d* quests? via PartyMap$") then
+                        assert(allowed[o], o.name .. " posted a note without a click"); eq(o.said[i].after, #o.pushed, "note before the last quest")
+                        allowed[o], said = nil, said - 1
+                    end
+                end
+                assert(said == (o == c and clicked == "share" and 1 or 0), o.name .. " posted without a click, or a click posted " .. said)
                 if o.env.PartyMapPanel.zone.text ~= "Quests shared" and not o.env.PartyMapPanel.zone.disabled then allowed[o] = nil end
             end
             check()

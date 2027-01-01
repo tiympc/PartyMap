@@ -59,7 +59,8 @@ local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see e
 local SHARE_PAUSE = 10 -- seconds the button stays locked, so that nobody can spam the invitation
 local sharePaused = false
 
--- Posts in party chat. Only a click on one of the share buttons may call this; PartyMap never posts by itself.
+-- Posts in party chat: the invitation, or the note after sharing quests. Both only follow a click on a share
+-- button; PartyMap never posts by itself.
 -- Returns false during some fights, when the game refuses chat that an addon started.
 local function post(text)
     if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return false end
@@ -100,7 +101,7 @@ end
 local LONGEST_WAIT, SHORTEST_WAIT = 3, 1 -- seconds between two quests
 local ZONE_LOCK = 5 -- seconds the buttons stay locked after the last quest
 -- While sharing: kind = the button that was clicked, left = quest IDs still to go, id = the one just sent, sentAt, answers = who has answered it,
--- again = quests already put back for someone who was busy, step = counts up so that old timers do nothing
+-- again = quests already put back for someone who was busy, count = how many different quests went out, step = counts up so that old timers do nothing
 local sharing
 
 -- Someone may still need this quest. That a player without PartyMap has it is known only if the game says so.
@@ -181,6 +182,16 @@ local function toPattern(name)
     return "^" .. text .. "$"
 end
 
+-- Tells players without PartyMap where the quests came from. It follows the last quest, so that the game's
+-- own lines about each quest do not bury it.
+local NOTE_PAUSE = 60 -- seconds until the note can appear again, however often quests are shared
+local notedAt = -NOTE_PAUSE
+
+local function postNote(quests)
+    if quests == 0 or not IsInGroup() or IsInRaid() or GetTime() - notedAt < NOTE_PAUSE or not someoneNeedsInvite() then return end
+    if post(("Shared %d %s via PartyMap"):format(quests, quests == 1 and "quest" or "quests")) then notedAt = GetTime() end
+end
+
 local shareNext
 local function shareNextIn(seconds)
     sharing.step = sharing.step + 1
@@ -200,11 +211,13 @@ function shareNext()
     end
     if id then
         sharing.id, sharing.sentAt, sharing.answers = id, GetTime(), {}
+        if not sharing.again[id] then sharing.count = sharing.count + 1 end
         shareNextIn(LONGEST_WAIT)
         QuestLogPushQuest(index)
     elseif not sharing.done then
         sharing.left, sharing.id, sharing.done = {}, nil, true
         shareNextIn(ZONE_LOCK)
+        postNote(sharing.count)
     else
         sharing = nil
     end
@@ -245,23 +258,12 @@ end
 ns.On("CHAT_MSG_SYSTEM", onAnswer)
 ns.On("UI_INFO_MESSAGE", function(_, text) onAnswer(text) end)
 
--- Tells players without PartyMap where the quests that pop up come from. It is part of the click, so it
--- appears just before the first quest.
-local NOTE_PAUSE = 60 -- seconds until the note can appear again, however often quests are shared
-local notedAt = -NOTE_PAUSE
-
-local function postNote(quests)
-    if GetTime() - notedAt < NOTE_PAUSE or not someoneNeedsInvite() then return end
-    if post(("Shared %d %s via PartyMap"):format(quests, quests == 1 and "quest" or "quests")) then notedAt = GetTime() end
-end
-
 -- kind is "zone" or "dungeon"
 function Panel.ShareQuests(kind)
     if sharing then return end
     local list = questsToShare()[kind]
     if not list[1] then return end
-    postNote(#list)
-    sharing = { kind = kind, left = list, again = {}, step = 0 }
+    sharing = { kind = kind, left = list, again = {}, count = 0, step = 0 }
     shareNext()
 end
 

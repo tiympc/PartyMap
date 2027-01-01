@@ -1,5 +1,5 @@
 -- Draws the ticked party members' accepted quests on the world map. The local player's own quests already have
--- markers, from the game or Questie. A quest both players share only adds a colored diamond to that marker,
+-- markers, from the game or Questie. A quest both players share only adds a colored diamond or ? to that marker,
 -- and every other marker moves aside rather than cover one.
 --
 -- The markers live on PartyMap's own frame. They are not map pins and not Questie icons, so neither
@@ -176,11 +176,11 @@ local function createPin()
     return pin
 end
 
-local function setDot(pin, index, color)
+-- A diamond while the quest is in progress, a ? once it is ready to turn in, like the larger markers.
+local function setDot(pin, index, color, ready)
     local dot = pin.dots[index]
     if not dot then
         dot = pin:CreateTexture(nil, "OVERLAY", nil, 1)
-        dot:SetTexture(DIAMOND)
         dot.border = pin:CreateTexture(nil, "OVERLAY", nil, 0)
         dot.border:SetTexture(DIAMOND)
         dot.border:SetVertexColor(0, 0, 0, 1)
@@ -188,28 +188,32 @@ local function setDot(pin, index, color)
         pin.dots[index] = dot
     end
     local size = pin.isBadge and SHARED or SMALL
-    dot:SetSize(size - OUTLINE, size - OUTLINE)
+    dot:SetTexture(ready and KINDS.complete.icon or DIAMOND)
+    dot:SetDesaturated(ready)
+    dot:SetSize(ready and size or size - OUTLINE, ready and size or size - OUTLINE)
     dot.border:SetSize(size, size)
     dot:ClearAllPoints()
     local x = (index - (pin.dotCount + 1) / 2) * size
     if pin.isBadge then dot:SetPoint("CENTER", x, 0) else dot:SetPoint("TOP", pin, "BOTTOM", x, 0) end
-    dot.border:Show()
+    dot.border:SetShown(not ready) -- the ? has its own outline
     dot:SetVertexColor(color[1], color[2], color[3], 1)
     dot:Show()
 end
 
-local function getMembers(cluster)
-    local members, seen = {}, {}
+-- One symbol per player. A player with both finished and unfinished quests there gets one of each.
+local function getSymbols(cluster)
+    local symbols, seen = {}, { [true] = {}, [false] = {} }
     for _, entry in ipairs(cluster.entries) do
-        if not seen[entry.member] then
-            seen[entry.member] = true
-            members[#members + 1] = entry.member
+        local ready = entry.quest.ready == true
+        if not seen[ready][entry.member] then
+            seen[ready][entry.member] = true
+            symbols[#symbols + 1] = { color = entry.member.color, ready = ready }
         end
     end
-    return members
+    return symbols
 end
 
--- A badge is only the row of diamonds, next to an existing marker for the same quest.
+-- A badge is only the row of symbols, next to an existing marker for the same quest.
 local function showPin(cluster, scale, isBadge)
     usedPins = usedPins + 1
     local pin = pins[usedPins]
@@ -240,11 +244,11 @@ local function showPin(cluster, scale, isBadge)
     pin.diamond:SetShown(isObjective and not isBadge)
     pin.border:SetShown(isObjective and not isBadge)
 
-    -- With several players in one place, a row of diamonds shows whose quests they are.
-    local members = getMembers(cluster)
-    pin.dotCount = (isBadge or #members > 1) and #members or 0
-    if isBadge then pin:SetSize(#members * SHARED, SHARED) else pin:SetSize(kind.size, kind.size) end
-    for i = 1, pin.dotCount do setDot(pin, i, members[i].color) end
+    -- With several players in one place, a row of symbols shows whose quests they are.
+    local symbols = getSymbols(cluster)
+    pin.dotCount = (isBadge or #symbols > 1) and #symbols or 0
+    if isBadge then pin:SetSize(#symbols * SHARED, SHARED) else pin:SetSize(kind.size, kind.size) end
+    for i = 1, pin.dotCount do setDot(pin, i, symbols[i].color, symbols[i].ready) end
     for i = pin.dotCount + 1, #pin.dots do
         pin.dots[i]:Hide()
         pin.dots[i].border:Hide()
@@ -545,7 +549,7 @@ function Map.Draw()
         stats.existing = #anchors
         local space = newSpace(anchors, width, height)
         for _, item in ipairs(cluster(shared)) do
-            item.x, item.y = space.Attach(item.x, item.y, item.entries[1].radius, #getMembers(item))
+            item.x, item.y = space.Attach(item.x, item.y, item.entries[1].radius, #getSymbols(item))
             showPin(item, lastScale, true)
             stats.shared = stats.shared + 1
         end

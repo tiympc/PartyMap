@@ -70,6 +70,7 @@ widgets = {
     },
     FontString = {
         ["GetEffectiveScale"] = { args = "", returns = "number" },
+        ["GetStringWidth"] = { args = "", returns = "any", hidden = true },
         ["SetAlpha"] = { args = "any", returns = "" },
         ["SetFontObject"] = { args = "any", returns = "" },
         ["SetJustifyH"] = { args = "any", returns = "" },

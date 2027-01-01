@@ -373,6 +373,35 @@ test("Share zone quests offers each quest on this map, one at a time", function(
     eq(#a.said, 1); eq(a.said[1].text, "Shared 2 quests via PartyMap")
 end)
 
+test("on a continent or the whole world, the share buttons use the zone you are in", function()
+    local a, b, plain, zone = zoneParty()
+    a.here = 1; wow.SetParty(a, b, plain); wow.Run(6); eq(zone.text, "Share zone quests (2)")
+    for _, map in ipairs({ 947, 1414 }) do a.map = map; a.ns.Refresh(); eq(zone.shown, true); eq(zone.text, "Share zone quests (2)", "map " .. map) end
+    a.here = 11; a.ns.Refresh(); eq(zone.text, "Share zone quests (2)", "in a cave of the zone")
+    a.env.SlashCmdList.PARTYMAP("report"); assert(a.env.PartyMapDB.report:find("100 can be shared", 1, true), a.env.PartyMapDB.report)
+    a.here = 2; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "the other zone")
+    a.map = 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (2)", "an open zone comes first")
+    a.map, a.here = 947, 947; a.ns.Refresh(); eq(zone.shown, false, "the game does not say where you are")
+    a.here = 1; a.ns.Refresh(); zone.scripts.OnClick(zone); wow.Run(12); eq(table.concat(a.pushed, " "), "100 103")
+end)
+
+test("the box is as wide as its longest row, also when folded", function()
+    local a, long = client("Alex", {}), wow.NewClient({ name = "Theforbidden" })
+    local panel = a.env.PartyMapPanel
+    wow.Run(2); eq(panel.w, 150, "alone")
+    wow.SetParty(a, wow.NewClient({ name = "Bo" })); wow.Run(6); eq(panel.w, 150, "never narrower")
+    wow.SetParty(a, wow.NewClient({ name = "Bo" }), long); wow.Run(25)
+    local row
+    for _, c in ipairs(a.frames) do if c.member and c.member.shortName == "Theforbidden" then row = c end end
+    assert(row.name.text:find("(no PartyMap)", 1, true)); eq(#row.name.points, 1, "no right end that cuts off the text")
+    local width = panel.w
+    assert(width >= row.name:GetStringWidth() + 49 and width < row.name:GetStringWidth() + 56, "width " .. width)
+    eq(panel.zone.w, width - 16); eq(panel.dungeon.w, width - 16)
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(panel.w, width, "folded"); eq(row.shown, false)
+    a.env.PartyMapDB.collapsed = nil; a.ns.Refresh(); eq(row.shown, true)
+    wow.SetParty(a, wow.NewClient({ name = "Bo" })); wow.Run(6); eq(panel.w, 150, "after they left")
+end)
+
 test("sharing quests ends with one short note, only for players without PartyMap", function()
     local a, b, plain, zone = zoneParty()
     wow.SetParty(a, b, plain); wow.Run(25); eq(#a.said, 0)
@@ -807,6 +836,38 @@ test("several members on one shared quest sit side by side", function()
     eq(badges[1].dots[2].points[1][2] - badges[1].dots[1].points[1][2], 21)
 end)
 
+-- What a marker's row of symbols shows: "?" for a finished quest, "<>" for one in progress.
+local function symbols(pin)
+    local list = {}
+    for i = 1, pin.dotCount do
+        local dot = pin.dots[i]
+        local isDiamond = dot.texture:find("Diamond", 1, true) ~= nil
+        eq(dot.shown, true); eq(dot.border.shown, isDiamond); eq(dot.desaturated or false, not isDiamond)
+        list[i] = isDiamond and "<>" or "?"
+    end
+    return table.concat(list, " ")
+end
+
+test("a shared quest shows a ? once that player has finished it, and a diamond until then", function()
+    local place = wow.places[103].finish
+    local a, b = shared({ Quest(103, true, { 8, 8 }) }, { Quest(103, true, { 8, 8 }) })
+    a.map = place[1]; a.gamePins = { a:Marker(place[2], place[3], 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap()); eq(#badges, 1); eq(#markers, 0); eq(symbols(badges[1]), "?")
+    local blue = a:Member("Bo").color; eq(badges[1].dots[1].color[3], blue[3], "in their color"); eq(badges[1].dots[1].w, 21)
+    -- The same marker goes back to a diamond.
+    a.map = 1; a.log = { Quest(103, false, { 2, 8 }) }; b.log = { Quest(103, false, { 5, 8 }) }
+    a:Fire("QUEST_LOG_UPDATE"); b:Fire("QUEST_LOG_UPDATE"); wow.Run(6)
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    badges = split(a:OpenMap()); eq(#badges, 1); eq(symbols(badges[1]), "<>"); eq(badges[1].dots[1].w, 18)
+end)
+
+test("finished and unfinished quests in one place each have their own symbol", function()
+    -- 101 is still to do at the place where 100 is handed in.
+    local a = shared({}, { Quest(101, false, { 0, 1 }), Quest(100, true, { 8, 8 }) })
+    local pins = a:OpenMap()
+    eq(#pins, 1); eq(pins[1].icon.shown, true); eq(symbols(pins[1]), "? <>")
+end)
+
 -- Alex has PartyMap, Plain does not. The game still tells Alex about the quests they both have.
 local function common(mine, theirs, options)
     local a = client("Alex", mine, nil, options)
@@ -841,10 +902,11 @@ test("a quest in common at another step never claims a place it does not know", 
     local badges, markers = split(a:OpenMap()); eq(#badges, 1); eq(#markers, 0)
     local text = a:Tooltip(badges[1])
     assert(text:find("You | Ready to turn in", 1, true) and text:find("Plain | In progress", 1, true) and text:find("5/8", 1, true), text)
+    eq(symbols(badges[1]), "<>", "Plain has not finished it")
     wow.Reset()
     a = common({ Quest(103, false, { 5, 8 }) }, { Quest(103, true, { 8, 8 }) }); eq(#a:OpenMap(), 0)
     a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
-    badges = split(a:OpenMap()); eq(#badges, 1)
+    badges = split(a:OpenMap()); eq(#badges, 1); eq(symbols(badges[1]), "?", "Plain has finished it")
     assert(a:Tooltip(badges[1]):find("Plain | Ready to turn in", 1, true))
 end)
 
@@ -937,7 +999,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.6", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.7", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

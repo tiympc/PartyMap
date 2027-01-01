@@ -5,7 +5,8 @@ ns.Panel = Panel
 
 local Sync, Quests = ns.Sync, ns.Quests
 
-local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- BOTTOM is the space under everything
+local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- WIDTH is the least; BOTTOM is the space under everything
+local AROUND_NAME = 52 -- what a row needs besides its text: the checkbox, the diamond and the space at both ends
 local FOOTER = 24 -- the row of the zone or dungeon button, with a gap above it
 local frame, rows = nil, {}
 
@@ -29,8 +30,9 @@ end
 
 local function createRow(index)
     local row = CreateFrame("Button", nil, frame)
-    row:SetSize(WIDTH - 12, ROW)
+    row:SetHeight(ROW)
     row:SetPoint("TOPLEFT", 6, -HEADER - (index - 1) * ROW)
+    row:SetPoint("RIGHT", -6, 0)
     row.box = row:CreateTexture(nil, "ARTWORK")
     row.box:SetTexture("Interface\\Buttons\\UI-CheckBox-Up")
     row.box:SetSize(20, 20)
@@ -43,8 +45,7 @@ local function createRow(index)
     row.color:SetSize(12, 12)
     row.color:SetPoint("LEFT", row.box, "RIGHT", 2, 0)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.name:SetPoint("LEFT", row.color, "RIGHT", 5, 0)
-    row.name:SetPoint("RIGHT")
+    row.name:SetPoint("LEFT", row.color, "RIGHT", 5, 0) -- no right end, so the text is never cut off
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
@@ -144,6 +145,7 @@ local function kindOf(id, quest, place)
 end
 
 local function getPlace(map)
+    map = Quests.GetZoneMap(map)
     return { map = map, zone = Quests.GetZone(map), dungeon = Quests.GetDungeon(), entrances = Quests.GetEntrances(map) }
 end
 
@@ -287,8 +289,9 @@ function Panel.Update()
     if not frame then return end
     local collapsed = PartyMapDB.collapsed
     local others = math.max(0, #Sync.members - 1) -- the first member is the local player
-    local count = collapsed and 0 or others
-    for i = 1, count do
+    local count, width = collapsed and 0 or others, WIDTH
+    -- Folded away, the rows still set the width, so that no button moves under the mouse.
+    for i = 1, others do
         local row, member = rows[i], Sync.members[i + 1]
         if not row then
             row = createRow(i)
@@ -301,9 +304,14 @@ function Panel.Update()
         row.name:SetText(member.shortName .. (suffix and " |cff808080(" .. suffix .. ")|r" or ""))
         local quests = Sync.GetQuests(member)
         row:SetAlpha(suffix and not (member.online and next(quests)) and 0.65 or 1) -- faint when there is nothing to show
-        row:Show()
+        row:SetShown(not collapsed)
+        local text = row.name:GetStringWidth()
+        if not ns.IsSecret(text) then width = math.max(width, math.ceil(text) + AROUND_NAME) end
     end
-    for i = count + 1, #rows do rows[i]:Hide() end
+    frame:SetWidth(width)
+    frame.zone:SetWidth(width - 16)
+    frame.dungeon:SetWidth(width - 16)
+    for i = others + 1, #rows do rows[i]:Hide() end
     frame.arrow:SetText(collapsed and "+" or "-")
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)

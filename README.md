@@ -2,7 +2,7 @@
 
 **Open your map. Quest together.**
 
-### [Download PartyMap 0.1.6](https://github.com/tiympc/PartyMap/releases/download/v0.1.6/PartyMap-0.1.6.zip)
+### [Download PartyMap 0.1.7](https://github.com/tiympc/PartyMap/releases/download/v0.1.7/PartyMap-0.1.7.zip)
 
 Stop asking your party which quests they're on or checking your quest log to see which quests you share.
 
@@ -20,12 +20,12 @@ To report an issue, type `/partymap report`.
 
 You can use PartyMap alone. Party members who install it too share all of their quests with you. Installing the same version is best.
 
-1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.6/PartyMap-0.1.6.zip) and unzip it.
+1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.7/PartyMap-0.1.7.zip) and unzip it.
 2. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 
-   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.6/PartyMap/…`.
+   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.7/PartyMap/…`.
 3. Restart the game. On the character screen, open **AddOns** and check that PartyMap is enabled.
 
 To update, close the game, delete the old `PartyMap` folder and install the new one the same way. Your choices are kept.
@@ -38,7 +38,7 @@ Join a party and open the world map. The panel is in the lower left corner. Clic
 - Without PartyMap on their side, you see the quests you both have and how far they are, because the game itself tells that to your quest log. With PartyMap on their side, you see all of their quests.
 - **(no PartyMap)** means that player's addon has not answered. **(waiting)** means it is still loading. **(version)** means one of you has to update.
 - **Share addon**, at the top right of the panel, invites your party to PartyMap. It is there from the start and disappears once everyone's PartyMap has answered. One click posts a short invitation in party chat, and the button is then locked for 10 seconds. PartyMap never posts in chat unless you click a share button.
-- **Share zone quests**, at the bottom of the panel, shares every quest you have on the map you are looking at, or under that zone in your quest log, using the game's own quest sharing, so it also works for players without PartyMap. Quests go out one at a time, because each opens a window for the others: the next one follows as soon as everyone has answered, or after 3 seconds. Someone who was busy gets that quest once more at the end. You can close the map while it runs. It leaves out dungeon quests, quests the game does not let you share and quests everyone is known to have.
+- **Share zone quests**, at the bottom of the panel, shares every quest you have on the map you are looking at, or under that zone in your quest log (on a continent or the whole world: for the zone you are in), using the game's own quest sharing, so it also works for players without PartyMap. Quests go out one at a time, because each opens a window for the others: the next one follows as soon as everyone has answered, or after 3 seconds. Someone who was busy gets that quest once more at the end. You can close the map while it runs. It leaves out dungeon quests, quests the game does not let you share and quests everyone is known to have.
 - **Share dungeon quests** does the same for dungeon quests only, so a party that is there for the dungeon does not get the zone's quests too. It appears on the map of the zone with the dungeon's entrance, and inside the dungeon, where it shares only the quests for that dungeon.
 - When you share quests with either button and someone in your party has no PartyMap, one short line such as "Shared 5 quests via PartyMap" appears in party chat after the last quest, so they know where the quests came from. It appears at most once a minute, and not while the game limits chat during a fight.
 - `/partymap` prints the sync status.
@@ -53,11 +53,11 @@ The report has version numbers, sync status, quest numbers and positions, and an
 ## Good to know
 
 - PartyMap shows only quests a party member has accepted: what they still need and what they can turn in. It does not share quests they could pick up.
-- When several players have quests in one place, they share one marker with a colored diamond for each player. If a marker holds several quests, click again for the next one.
+- When several players have quests in one place, they share one marker with a symbol in each player's color: a diamond while they are working on the quest, a **?** once they can turn it in. If a marker holds several quests, click again for the next one.
 - **Shift-click** a marker while typing a message to link the quest in chat. Clicking never accepts, abandons or changes a quest.
 - Quest titles have the game's usual difficulty color for your level.
 - A marker that would cover another one moves to the nearest free spot, so it can sit slightly beside the real place.
-- If you and a party member are at different steps of a quest, or need different objectives, they keep their own marker. Without PartyMap on their side, the place of their step is not known, so their diamond stays at your marker. Hover over it to see how far they are.
+- If you and a party member are at different steps of a quest, or need different objectives, they keep their own marker. Without PartyMap on their side, the place of their step is not known, so their symbol stays at your marker. Hover over it to see how far they are.
 - For players without PartyMap, the quests you both have can disappear while the game does not tell about them, for example when they are far away. **On this quest** means the game does not say how far they are.
 - Clicking opens the game's quest link window and not the quest log. Opening the log from an addon can make Forever block parts of the map during combat.
 - PartyMap shows the positions the game gives for each quest, usually one point per area and not every single spawn.

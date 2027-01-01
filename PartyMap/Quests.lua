@@ -152,6 +152,21 @@ function Quests.GetZone(map)
     return type(name) == "string" and name ~= "" and simple(name) or nil
 end
 
+-- The map whose quests to share. The map may open on a continent or the whole world; then it is the zone the player is in.
+function Quests.GetZoneMap(map)
+    local info = map and ns.Try(C_Map.GetMapInfo, map)
+    local kind, zone = info and plain(info.mapType), Enum.UIMapType.Zone
+    if type(kind) ~= "number" or kind >= zone then return map end
+    local here = plain(ns.Try(C_Map.GetBestMapForUnit, "player"))
+    for _ = 1, 5 do -- out of a cave or building, up to its zone
+        info = here and here ~= 0 and ns.Try(C_Map.GetMapInfo, here)
+        if not info then break end
+        if plain(info.mapType) == zone then return here end
+        here = plain(info.parentMapID)
+    end
+    return map
+end
+
 -- One name can hold the other, as in "Scarlet Monastery" and "Scarlet Monastery - Library".
 function Quests.IsIn(quest, place)
     local header = simple(quest.header)

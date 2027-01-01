@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+
+- The PartyMap box is now as wide as its longest name, so "(no PartyMap)" is no longer cut off.
+- **Share zone quests** and **Share dungeon quests** now also work while the map shows a continent or the whole world. They share the quests for the zone you are in.
+- Fixed: a quest you share with a player always had a diamond, even after they finished it. It now changes to a **?** in their color when they can turn it in.
+
 ## 0.1.6
 
 - The line "Shared 5 quests via PartyMap" now appears in party chat after the last quest has been shared, so it no longer gets lost above the game's messages about each quest.

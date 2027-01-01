@@ -283,7 +283,7 @@ local steps; steps = {
     hidden = function(c) c.secret = not c.secret; c:Fire("GROUP_ROSTER_UPDATE") end,
     raid = function(_, world) if math.random(3) == 1 or wow.raid then wow.raid = not wow.raid; for _, o in ipairs(world.addons) do o:Fire("GROUP_ROSTER_UPDATE") end end end,
     dungeon = function(c) c.dungeon = not c.dungeon and pick({ "Deadmines", "Wailing Caverns" }) or nil; c.map = c.dungeon and 947 or 1 end,
-    map = function(c) c.map = pick({ 1, 2, 1414, 947 }); c.scale = pick({ 0.5, 1, 2.5 }); c:OpenMap(5) end,
+    map = function(c) c.map = pick({ 1, 2, 1414, 947 }); c.here = pick({ 1, 2, 11, 947 }); c.scale = pick({ 0.5, 1, 2.5 }); c:OpenMap(5) end,
     tick = function(c) local row = pick(rows(c)); if row then row.scripts.OnClick(row, "LeftButton") end end,
     fold = function(c) local header = c.env.PartyMapPanel.arrow.parent; header.scripts.OnClick(header, "LeftButton") end,
     plain = function(_, world) -- the one without PartyMap plays too
@@ -321,6 +321,21 @@ local function checkPanel(c)
         end
     end
     eq(#rows(c), c.env.PartyMapDB.collapsed and 0 or math.max(0, #c.ns.Sync.members - 1), "names in the box")
+    for _, row in ipairs(rows(c)) do assert(row.name:GetStringWidth() + 49 <= c.env.PartyMapPanel.w, "a name does not fit in the box") end
+end
+
+-- Every symbol on the map belongs to a player whose quest there is in that state: ? finished, diamond in progress.
+local function checkSymbols(c)
+    for _, pin in ipairs(c.frames) do
+        for i = 1, pin.shown and pin.entries and pin.dotCount or 0 do
+            local dot, found = pin.dots[i], false
+            local ready = not dot.texture:find("Diamond", 1, true)
+            for _, e in ipairs(pin.entries) do
+                found = found or (e.quest.ready or false) == ready and e.member.color[1] == dot.color[1] and e.member.color[2] == dot.color[2]
+            end
+            assert(found, "a symbol for nobody"); eq(dot.border.shown, not ready)
+        end
+    end
 end
 
 local function play(seed, length)
@@ -338,7 +353,7 @@ local function play(seed, length)
 
     local function check()
         for _, c in ipairs(world.addons) do
-            assert(not c.errors[1], c.errors[1]); assert(not strict.problems[1], strict.problems[1]); checkPanel(c)
+            assert(not c.errors[1], c.errors[1]); assert(not strict.problems[1], strict.problems[1]); checkPanel(c); checkSymbols(c)
         end
     end
     local ok, err = xpcall(function()

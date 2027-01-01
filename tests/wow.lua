@@ -43,7 +43,7 @@ local function newWidget(kind, parent, template)
 end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
-    "SetHighlightTexture", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
+    "SetHighlightTexture", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
     "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject", "SetDisabledFontObject" }) do
     Widget[name] = function() end
 end
@@ -56,6 +56,8 @@ function Widget:SetText(t) self.text = t end
 function Widget:SetSize(w, h) self.w, self.h = w, h end
 function Widget:GetSize() return self.w, self.h end
 function Widget:SetHeight(h) self.h = h end
+function Widget:SetWidth(w) self.w = w end
+function Widget:GetStringWidth() return #(self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") * 6.1 end
 function Widget:SetScale(s) self.scale = s end
 function Widget:SetAlpha(a) self.alpha = a end
 function Widget:SetFrameLevel(l) self.level = l end
@@ -121,10 +123,10 @@ function wow.NewClient(options)
     env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }, QuestTag = { Group = 1, Dungeon = 81 },
         TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 } }
     -- World 947 holds continent 1414, which holds zones 1 (its left half) and 2 (its right half).
-    local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 } }
+    local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 }, [11] = { 1, 5 } }
     env.C_Map = {
         GetMapInfo = function(id) return maps[id] and { mapID = id, name = ({ "Westfall", "Duskwood", [1414] = "Kalimdor", [947] = "Azeroth" })[id], parentMapID = maps[id][1], mapType = maps[id][2] } end,
-        GetBestMapForUnit = function() return client.map end,
+        GetBestMapForUnit = function() return client.here or client.map end,
         GetFallbackWorldMapID = function() return 947 end,
         GetMapChildrenInfo = function(id, kind, deep)
             assert(id == 947 and kind == 3 and deep)

@@ -14,6 +14,7 @@ local HEARTBEAT = 45
 local NO_REPLY = 20            -- seconds until a silent member counts as not using PartyMap
 local STALE = 150              -- seconds without a heartbeat until quests are dropped
 local HELLO_INTERVAL = 10
+local FAR_AFTER = 5            -- seconds without a word from the game about a member; a loading screen is shorter
 
 local byKey = {}               -- roster key -> member
 local slots = {}               -- roster key -> color slot, kept for the whole party session
@@ -131,6 +132,9 @@ function Sync.UpdateRoster()
     end
 
     -- Anyone missing from the new list left, and their quests and markers go with them.
+    for key, member in pairs(byKey) do
+        if not joined[key] and member.color then ns.Log(member.color.name .. " member: left") end
+    end
     byKey, Sync.members = joined, members
     members[1].slot = 1
     for _, member in ipairs(members) do
@@ -152,14 +156,15 @@ function Sync.UpdateRoster()
     ns.Refresh()
 end
 
--- "self", "offline", "synced", "waiting" (no answer or no quests yet) or "missing" (no PartyMap)
+-- "self", "offline", "synced", "waiting" (no answer or no quests yet), "missing" (no PartyMap) or "far" (no PartyMap,
+-- and too far away for the game to tell about their quests)
 function Sync.GetStatus(member)
     if member.isSelf then return "self" end
     if not member.online then return "offline" end
     if member.protocol and member.protocol ~= Protocol.VERSION then return "incompatible" end
     if member.active then return "synced" end
     if member.heardAt or GetTime() - member.joinedAt < NO_REPLY then return "waiting" end
-    return "missing"
+    return member.near == false and "far" or "missing"
 end
 
 local STATUS_TEXT = {
@@ -168,6 +173,7 @@ local STATUS_TEXT = {
     synced = "Synced",
     waiting = "Waiting for quests",
     missing = "PartyMap not detected",
+    far = "Too far away",
     incompatible = "Different PartyMap version",
 }
 
@@ -211,19 +217,39 @@ function Sync.GetQuests(member)
     return member.common or {}, true
 end
 
--- For members whose PartyMap has not answered, the game still tells which of our own quests they have.
+-- For members whose PartyMap has not answered, the game still tells which of our own quests they have, as long as
+-- they are near.
 local function readCommon()
     local mine, read = Sync.members[1] and Sync.members[1].active, {}
+    local function progress(id)
+        read[id] = read[id] or Quests.GetPartyProgress(id) -- one answer holds the whole party
+        return read[id]
+    end
+    local nearby
     for _, member in ipairs(Sync.members) do
         local common, signature
         if mine and not member.isSelf and member.online and not member.active then
             common = Quests.GetCommon(member.unit, mine, function(id)
-                read[id] = read[id] or Quests.GetPartyProgress(id) -- one answer holds the whole party
-                for _, player in ipairs(read[id]) do
+                for _, player in ipairs(progress(id)) do
                     if Sync.FindSender(player.name) == member then return player.objectives end
                 end
             end)
             signature = Protocol.EncodeActive(common)
+        end
+        if mine and not member.isSelf and member.online then
+            nearby = nearby or Quests.GetNearby(mine, progress)
+            local near = common ~= nil and next(common) ~= nil
+            for _, player in ipairs(nearby or {}) do
+                near = near or player.guid == member.key or Sync.FindSender(player.name) == member
+            end
+            if near or not nearby then
+                member.near, member.silentAt = near or nil, nil
+            else
+                member.silentAt = member.silentAt or GetTime()
+                if GetTime() - member.silentAt >= FAR_AFTER then member.near = false end
+            end
+        else
+            member.near, member.silentAt = nil, nil
         end
         member.common = common
         if member.commonSignature ~= signature then
@@ -233,14 +259,21 @@ local function readCommon()
     end
 end
 
+local BLOCKED = 11 -- Enum.SendAddonMessageResult.AddOnMessageLockdown
+local failedInARow = 0
+
 local function send(text)
     local ok, result = pcall(C_ChatInfo.SendAddonMessage, Protocol.PREFIX, text, Sync.Channel())
     if ok and (result == nil or result == true or result == 0) then
         sent = sent + 1
+        if failedInARow > 0 then ns.Log(("sending works again after %d tries"):format(failedInARow)) end
+        failedInARow = 0
         return true
     end
-    failed = failed + 1
-    ns.Log("send failed: " .. tostring(result))
+    failed, failedInARow = failed + 1, failedInARow + 1
+    if failedInARow == 1 then
+        ns.Log("send failed: " .. tostring(result) .. (result == BLOCKED and " (the game blocks addon messages, as in a boss fight)" or ""))
+    end
     return false
 end
 
@@ -252,6 +285,17 @@ local function pump(now)
         else
             pausedUntil = now + 3 -- throttled or in a chat lockdown: keep the message and retry
         end
+    end
+end
+
+-- For the report: when the player went where.
+local here
+local function notePlace()
+    local map = ns.Try(C_Map.GetBestMapForUnit, "player")
+    local place = ("you: map %s%s"):format(ns.IsSecret(map) and "hidden" or tostring(map), Quests.GetDungeon() and ", in a dungeon" or "")
+    if place ~= here then
+        here = place
+        ns.Log(place)
     end
 end
 
@@ -273,6 +317,7 @@ local function tick()
         checkAt = now + POLL
         shareChanges(false)
         readCommon()
+        notePlace()
     end
     if not inParty() then return end
     if now >= heartbeatAt and #queue == 0 then

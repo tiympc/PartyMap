@@ -319,13 +319,13 @@ test("Share sits in the title bar and never changes the box's size", function()
     local panel = a.env.PartyMapPanel
     local share, height = panel.share, panel.h
     eq(share.parent, panel.arrow.parent, "in the title bar"); eq(share.points[1][1], "RIGHT")
-    assert((share.parent.h - share.h) / 2 >= 4, "space around the button, also when folded")
+    assert((share.parent.h - share.h) / 2 >= 4, "space around the button")
     local last = row(a, "Plain")
     assert(height - (-last.points[1][3] + last.h) >= 10, "space under the last player")
     assert(-share.points[1][2] >= 16, "it covers the arrow")
     share.scripts.OnClick(share); eq(a.env.PartyMapDB.collapsed, nil, "a click must not fold the box")
-    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(share.shown, true, "folded")
-    a.env.PartyMapDB.collapsed = nil; a.ns.Refresh()
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(share.shown, false, "hidden on the folded box")
+    a.env.PartyMapDB.collapsed = nil; a.ns.Refresh(); eq(share.shown, true, "back when unfolded")
     plain:Load(); wow.Run(15); eq(share.shown, false); eq(panel.h, height)
 end)
 
@@ -941,6 +941,81 @@ test("without PartyMap on their side, quests in common show with their progress"
     plain.far = true; wow.Run(4); eq(#a:OpenMap(), 0, "the game stopped telling"); eq(row(a, "Plain").alpha, 0.65)
 end)
 
+test("a player without PartyMap who is too far away is marked as such", function()
+    local a, plain = common({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    local function label() return row(a, "Plain").name.text end
+    local function hover() local r = row(a, "Plain"); r.scripts.OnEnter(r); return table.concat(a.env.GameTooltip.lines, "\n") end
+    wow.Run(25); assert(label():find("(no PartyMap)", 1, true), label()); assert(hover():find("while they are near you", 1, true), hover())
+    plain.far = true
+    for _ = 1, 4 do a:Fire("QUEST_LOG_UPDATE"); wow.Run(1) end
+    assert(label():find("(no PartyMap)", 1, true), "silent for a moment may be a loading screen")
+    wow.Run(5); assert(label():find("(too far away)", 1, true), label()); eq(#a:OpenMap(), 0); eq(row(a, "Plain").alpha, 0.65)
+    assert(hover():find("Too far away", 1, true) and hover():find("They come back when you are closer", 1, true), hover())
+    eq(a.env.PartyMapPanel.share.shown, true, "they can still be invited")
+    plain.far = false; wow.Run(4); assert(label():find("(no PartyMap)", 1, true), label()); eq(#a:OpenMap(), 1, "back again")
+    -- Near, but without any quest in common, is not far away.
+    plain.log = {}; wow.Run(10); eq(#a:OpenMap(), 0); assert(label():find("(no PartyMap)", 1, true), label())
+    -- Nothing to ask the game about, or no way to ask, says nothing about the distance.
+    plain.far, a.log = true, {}; a:Fire("QUEST_LOG_UPDATE"); wow.Run(10); assert(label():find("(no PartyMap)", 1, true), label())
+    a.log = { Quest(103, false, { 2, 8 }) }; a:Fire("QUEST_LOG_UPDATE"); wow.Run(10); assert(label():find("(too far away)", 1, true), label())
+    a.env.C_TooltipInfo = nil; wow.Run(10); assert(label():find("(no PartyMap)", 1, true), label()); eq(#a.errors, 0)
+end)
+
+test("only the far player is marked, and a new player first counts as waiting", function()
+    local a, plain = common({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    local other = wow.NewClient({ name = "Other", log = { Quest(103, false, { 1, 8 }) } }); other.far = true
+    wow.SetParty(a, plain, other); wow.Run(10)
+    assert(row(a, "Other").name.text:find("(waiting)", 1, true)); wow.Run(20)
+    assert(row(a, "Other").name.text:find("(too far away)", 1, true)); assert(row(a, "Plain").name.text:find("(no PartyMap)", 1, true))
+    eq(next(a:Member("Plain").common) ~= nil, true); eq(next(a:Member("Other").common), nil)
+end)
+
+-- What the game does with the messages between two zones is not simulated: they are party messages, which the
+-- game sends to the whole party. This shows that PartyMap itself adds no limit.
+test("with PartyMap on both sides, distance, zone and dungeon make no difference", function()
+    local a = client("Alex", { Quest(103, false, { 2, 8 }) })
+    local b = client("Bo", { Quest(103, false, { 5, 8 }), Quest(102, false, { 1, 5 }) })
+    wow.SetParty(a, b); a.ns.SetShown(a:Member("Bo"), true); wow.Run(8)
+    a.map, a.here, b.map, b.here, b.dungeon = 1, 1, 2, 2, "Gnomeregan"; a.far, b.far = true, true
+    b:Fire("PLAYER_ENTERING_WORLD"); wow.Run(200)
+    eq(a.ns.Sync.GetStatus(a:Member("Bo")), "synced"); eq(b.ns.Sync.GetStatus(b:Member("Alex")), "synced")
+    eq(row(a, "Bo").name.text, "Bo", "no note behind the name"); eq(#a:OpenMap(), 1)
+    b.log = { Quest(103, false, { 6, 8 }), Quest(102, false, { 1, 5 }), Quest(100, false, { 1, 8 }) }; b:Fire("QUEST_LOG_UPDATE"); wow.Run(5)
+    local quests = a:Member("Bo").active
+    eq(quests[103].objectives[1].have, 6, "progress from the other zone"); eq(quests[100] ~= nil, true, "a new quest from the other zone")
+    a.map = 2; eq(#a:OpenMap(), 1, "on the map of their zone")
+    a.env.SlashCmdList.PARTYMAP("report")
+    local report = a.env.PartyMapDB.report
+    assert(report:find("Blue: synced", 1, true) and report:find("listed by the game false, visible false, on map 2", 1, true), report)
+end)
+
+-- From a player's report: after sharing, leaving the dungeon and a boss fight, all markers were gone. Only the
+-- distance to the others does that.
+test("sharing, moving and blocked messages leave the quests in common alone", function()
+    local a, zone = inGnomeregan()
+    local mates = { wow.NewClient({ name = "One" }), wow.NewClient({ name = "Two" }), wow.NewClient({ name = "Three" }) }
+    for _, mate in ipairs(mates) do mate.log = { Quest(1132, false, { 0, 1 }), Quest(2930, false, { 0, 1 }) } end
+    wow.SetParty(a, table.unpack(mates)); wow.Run(25)
+    local function check(expected, when)
+        for _, member in ipairs(a.ns.Sync.members) do if not member.isSelf then eq(count(member.common), expected, when) end end
+    end
+    check(2, "together"); zone.scripts.OnClick(zone); wow.Run(30); eq(#a.pushed > 0, true); check(2, "after sharing")
+    a.dungeon, a.map, a.here = nil, 2, 2; a:Fire("PLAYER_ENTERING_WORLD"); wow.Run(8); check(2, "another zone")
+    wow.SetParty(a, mates[1], mates[2]); wow.Run(6); check(2, "someone left")
+    a.lockdown = true; wow.Run(80); check(2, "blocked messages"); a.lockdown = false; wow.Run(10)
+    for _, mate in ipairs(mates) do mate.far = true end; wow.Run(10); check(0, "far away")
+    a.env.SlashCmdList.PARTYMAP("report")
+    local report = a.env.PartyMapDB.report
+    for _, line in ipairs({ "you on map 2, not in a dungeon, messages blocked by the game: false", ": far, shown", "listed by the game false, visible false",
+        "you: map 1426, in a dungeon", "you: map 2\n", "share zone quests: 98072 98282", "share zone quests: done, 2 sent", "member: left", "member: far",
+        "send failed: 11 (the game blocks addon messages", "sending works again after" }) do
+        assert(report:find(line, 1, true), line .. " not in\n" .. report)
+    end
+    local _, times = report:gsub("send failed", ""); eq(times, 1, "one line for one block")
+    for _, name in ipairs({ "One", "Two", "Three", "Alex" }) do eq(report:find(name, 1, true), nil, name) end
+    for _, mate in ipairs(mates) do mate.far = false end; wow.Run(4); check(2, "together again")
+end)
+
 test("a quest in common at another step never claims a place it does not know", function()
     -- Alex can hand it in. Plain is still working on it, and the game does not tell Alex where.
     local a = common({ Quest(103, true, { 8, 8 }) }, { Quest(103, false, { 5, 8 }) })
@@ -1047,7 +1122,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.8", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.9", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

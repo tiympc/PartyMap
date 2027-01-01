@@ -281,6 +281,7 @@ local steps; steps = {
     combat = function(c) c.combat = not c.combat; if not c.combat then c:Fire("PLAYER_REGEN_ENABLED") end end,
     lockdown = function(c) c.lockdown = not c.lockdown end,
     hidden = function(c) c.secret = not c.secret; c:Fire("GROUP_ROSTER_UPDATE") end,
+    far = function(_, world) local c = pick(world.all); c.far = not c.far or nil end,
     raid = function(_, world) if math.random(3) == 1 or wow.raid then wow.raid = not wow.raid; for _, o in ipairs(world.addons) do o:Fire("GROUP_ROSTER_UPDATE") end end end,
     dungeon = function(c) c.dungeon = not c.dungeon and pick({ "Deadmines", "Wailing Caverns" }) or nil; c.map = pick({ 1, 2, 947 }) end,
     map = function(c) c.map = pick({ 1, 2, 1414, 947 }); c.here = pick({ 1, 2, 11, 947 }); c.scale = pick({ 0.5, 1, 2.5 }); c:OpenMap(5) end,
@@ -320,6 +321,7 @@ local function checkPanel(c)
             for _, row in ipairs(rows(c)) do assert(panel.h - bottom - b.h >= -row.points[1][3] + row.h, name .. " button covers a name") end
         end
     end
+    assert(not (panel.share.shown and c.env.PartyMapDB.collapsed), "Share addon on the folded box")
     eq(#rows(c), c.env.PartyMapDB.collapsed and 0 or math.max(0, #c.ns.Sync.members - 1), "names in the box")
     for _, row in ipairs(rows(c)) do assert(row.name:GetStringWidth() + 49 <= c.env.PartyMapPanel.w, "a name does not fit in the box") end
     -- Being in a dungeon never takes a quest away from the zone button, except for that dungeon's own.
@@ -395,6 +397,8 @@ local function play(seed, length)
         -- Everything calms down. Within three minutes everyone has the right quests of everyone else.
         history[#history + 1] = "calm"
         wow.raid = nil
+        -- Distance matters only for the player without PartyMap, so some of the others stay far away.
+        plain.far = nil
         for _, c in ipairs(world.addons) do
             c.combat, c.lockdown, c.secret, c.dungeon, c.online, c.map, c.scale = nil, nil, nil, nil, true, 1, 1
             c:Fire("PLAYER_REGEN_ENABLED"); c:Fire("PLAYER_ENTERING_WORLD", false, false)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.9
+
+- A player without PartyMap who is not near you now has **(too far away)** behind their name. The game tells about the quests you both have only while they are nearby, so those leave the map until you are closer. Hover over the name to read why.
+- `/partymap report` now says who is near you, on which map everyone is, when you shared quests, when someone left and when the game blocked addon messages.
+- **Share addon** is now hidden while the PartyMap box is folded.
+
 ## 0.1.8
 
 - Fixed: **Share zone quests** was missing while you were inside a dungeon, whatever map you had open. It now goes by the zone on your map there too, next to **Share dungeon quests** for the dungeon you are in.

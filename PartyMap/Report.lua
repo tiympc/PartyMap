@@ -90,11 +90,21 @@ local function build(map)
         -- The game's own quest guidance setting, which may decide what the functions below return.
         add("questPOI: " .. text(C_CVar and ns.Try(C_CVar.GetCVar, "questPOI")))
     end)
+    section("now", function()
+        local lockdown = C_ChatInfo.InChatMessagingLockdown
+        add(("time %.1f, you on map %s, %s, messages blocked by the game: %s"):format(GetTime(),
+            text(ns.Try(C_Map.GetBestMapForUnit, "player")), ns.Quests.GetDungeon() and "in " .. ns.Quests.GetDungeon() or "not in a dungeon", lockdown and text(ns.Try(lockdown)) or "?"))
+    end)
+    -- Nearby: whether the game lists them under the player's quests, and whether it shows the character itself.
     section("party", function()
         for _, member in ipairs(ns.Sync.members) do
             add(("%s: %s, shown %s, %d quests, %d in common, heard %s"):format(member.color.name, ns.Sync.GetStatus(member),
                 tostring(ns.IsShown(member)), count(member.active), count(member.common),
                 member.heardAt and ("%.0fs ago"):format(GetTime() - member.heardAt) or "never"))
+            if not member.isSelf then
+                add(("  listed by the game %s, visible %s, on map %s"):format(member.near == nil and "?" or tostring(member.near),
+                    text(ns.Try(UnitIsVisible, member.unit)), text(ns.Try(C_Map.GetBestMapForUnit, member.unit))))
+            end
         end
         add(("messages: sent %d, received %d, failed %d, queued %d"):format(ns.Sync.GetStats()))
     end)

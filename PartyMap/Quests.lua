@@ -240,7 +240,8 @@ end
 -- quests they have.
 ---------------------------------------------------------------------------
 
--- What the game shows about the party for one quest: a list of { name, objectives }.
+-- What the game shows about the party for one quest: a list of { name, guid, objectives }. It lists everyone who
+-- is near the player, also those who do not have the quest, and nobody who is far away.
 function Quests.GetPartyProgress(id)
     local players, types = {}, Enum.TooltipDataLineType
     local data = plain(ns.Try(C_TooltipInfo and C_TooltipInfo.GetQuestPartyProgress, id, true, true))
@@ -249,7 +250,7 @@ function Quests.GetPartyProgress(id)
         local kind, text, player = plain(line.type), plain(line.leftText), players[#players]
         text = type(text) == "string" and text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^[%s%-]+", "") or nil
         if kind == types.QuestPlayer then
-            players[#players + 1] = { name = text, objectives = {} }
+            players[#players + 1] = { name = text, guid = plain(line.guid), objectives = {} }
         elseif kind == types.QuestObjective and player then
             local objective = { done = plain(line.completed) == true, name = text and withoutCount(text) }
             local have, need = (text or ""):match("(%d+)%s*/%s*(%d+)")
@@ -260,6 +261,19 @@ function Quests.GetPartyProgress(id)
         end
     end
     return players
+end
+
+-- Everyone the game lists, or nil if it cannot be asked. One quest is enough; the others are for a gap in its data.
+local ASKED = 3
+function Quests.GetNearby(mine, progress)
+    if not (C_TooltipInfo and C_TooltipInfo.GetQuestPartyProgress) or not next(mine) then return nil end
+    local tries = 0
+    for id in pairs(mine) do
+        local players = progress(id)
+        tries = tries + 1
+        if players[1] or tries == ASKED then return players end
+    end
+    return {}
 end
 
 -- Returns the quests that a unit has in common with the player, like GetActive does. Their places are those of

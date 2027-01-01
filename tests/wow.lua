@@ -101,6 +101,7 @@ function wow.NewClient(options)
     env.GetUnitName = function(token) local u = unit(token); if client.secret then return SECRET end; return u and (u.options.fullName or u.name) end
     env.UnitGUID = function(token) local u = unit(token); if client.secret then return SECRET end; return u and "Player-1-" .. u.name end
     env.UnitIsConnected = function(token) local u = unit(token); return u ~= nil and u.online end
+    env.UnitIsVisible = function(token) local u = unit(token); return u ~= nil and u.online and not u.far end
     env.IsInGroup = function(category) return party() ~= nil and category == nil end
     env.IsInRaid = function() return party() ~= nil and wow.raid == true end
     env.LE_PARTY_CATEGORY_INSTANCE = 2
@@ -126,7 +127,7 @@ function wow.NewClient(options)
     local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 }, [11] = { 1, 5 }, [1437] = { 1414, 3 }, [1426] = { 1414, 3 } }
     env.C_Map = {
         GetMapInfo = function(id) return maps[id] and { mapID = id, name = ({ "Westfall", "Duskwood", [1414] = "Kalimdor", [947] = "Azeroth", [1437] = "Wetlands", [1426] = "Dun Morogh" })[id], parentMapID = maps[id][1], mapType = maps[id][2] } end,
-        GetBestMapForUnit = function() return client.here or client.map end,
+        GetBestMapForUnit = function(token) local u = unit(token); return u and (u.here or u.map) end,
         GetFallbackWorldMapID = function() return 947 end,
         GetMapChildrenInfo = function(id, kind, deep)
             assert(id == 947 and kind == 3 and deep)
@@ -258,13 +259,19 @@ function wow.NewClient(options)
         assert(omitTitle and ignoreActivePlayer)
         local lines = {}
         for _, other in ipairs(party() or {}) do
-            for _, q in ipairs(other ~= client and other.online and not other.far and other.log or {}) do
-                if q.questID == id then
-                    lines[#lines + 1] = { type = 18, leftText = "|cffffd100" .. (other.options.fullName or other.name) .. "|r" }
-                    for _, o in ipairs(q.objectives) do
-                        lines[#lines + 1] = { type = 8, leftText = ("- %d/%d %s"):format(o.numFulfilled, o.numRequired, wow.places[id] and wow.places[id].target or "Thing"), completed = o.finished }
+            if other ~= client and other.online and not other.far then
+                -- As in players' reports: everyone near is listed under every quest, whether they have it or not.
+                lines[#lines + 1] = { type = 18, leftText = "|cffffd100" .. (other.options.fullName or other.name) .. "|r", guid = "Player-1-" .. other.name }
+                local has = false
+                for _, q in ipairs(other.log) do
+                    if q.questID == id then
+                        has = true
+                        for _, o in ipairs(q.objectives) do
+                            lines[#lines + 1] = { type = 8, leftText = ("- %d/%d %s"):format(o.numFulfilled, o.numRequired, wow.places[id] and wow.places[id].target or "Thing"), completed = o.finished }
+                        end
                     end
                 end
+                if not has then lines[#lines + 1] = { type = 8, leftText = "- Not on quest", completed = false } end
             end
         end
         return lines[1] and { type = 24, lines = lines } or nil

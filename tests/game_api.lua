@@ -45,6 +45,7 @@ functions = {
     ["UnitExists"] = { args = "string?", returns = "boolean" },
     ["UnitGUID"] = { args = "string", returns = "string?", hidden = true },
     ["UnitIsConnected"] = { args = "string", returns = "boolean" },
+    ["UnitIsVisible"] = { args = "string?", returns = "boolean" },
     ["UnitName"] = { args = "string", returns = "string string", hidden = true },
     ["debugprofilestop"] = { args = "", returns = "number" },
     ["issecretvalue"] = { args = "any", returns = "boolean" },

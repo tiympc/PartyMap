@@ -23,7 +23,9 @@ local function onEnter(row)
     GameTooltip:SetText(member.name, member.color[1], member.color[2], member.color[3])
     GameTooltip:AddLine(Sync.StatusText(member), 1, 1, 1)
     if Sync.GetStatus(member) == "missing" then
-        GameTooltip:AddLine("You see the quests you both have. With PartyMap, you would see all of their quests.", 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine("You see the quests you both have while they are near you. With PartyMap, you would see all of their quests.", 0.7, 0.7, 0.7, true)
+    elseif Sync.GetStatus(member) == "far" then
+        GameTooltip:AddLine("Without PartyMap on their side, the game shows the quests you both have only while they are near you. They come back when you are closer.", 0.7, 0.7, 0.7, true)
     end
     GameTooltip:Show()
 end
@@ -220,6 +222,7 @@ function shareNext()
         QuestLogPushQuest(index)
     elseif not sharing.done then
         sharing.left, sharing.id, sharing.done = {}, nil, true
+        ns.Log(("share %s quests: done, %d sent"):format(sharing.kind, sharing.count))
         shareNextIn(ZONE_LOCK)
         postNote(sharing.count)
     else
@@ -267,6 +270,7 @@ function Panel.ShareQuests(kind)
     if sharing then return end
     local list = questsToShare()[kind]
     if not list[1] then return end
+    ns.Log(("share %s quests: %s"):format(kind, table.concat(list, " ")))
     sharing = { kind = kind, left = list, again = {}, count = 0, step = 0 }
     shareNext()
 end
@@ -285,7 +289,7 @@ local function updateShareButton(button, kind, label, quests, collapsed)
     return shown
 end
 
-local SUFFIX = { offline = "offline", missing = "no PartyMap", waiting = "waiting", incompatible = "version" }
+local SUFFIX = { offline = "offline", missing = "no PartyMap", far = "too far away", waiting = "waiting", incompatible = "version" }
 
 function Panel.Update()
     if not frame then return end
@@ -317,7 +321,7 @@ function Panel.Update()
     frame.arrow:SetText(collapsed and "+" or "-")
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
-    frame.share:SetShown(someoneNeedsInvite())
+    frame.share:SetShown(not collapsed and someoneNeedsInvite())
     local quests = questsToShare()
     local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed)
     local dungeon = updateShareButton(frame.dungeon, "dungeon", "Share dungeon quests (%d)", quests.dungeon, collapsed)

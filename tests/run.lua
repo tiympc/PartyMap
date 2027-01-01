@@ -794,6 +794,103 @@ test("several members on one shared quest sit side by side", function()
     eq(badges[1].dots[2].points[1][2] - badges[1].dots[1].points[1][2], 21)
 end)
 
+-- Alex has PartyMap, Plain does not. The game still tells Alex about the quests they both have.
+local function common(mine, theirs, options)
+    local a = client("Alex", mine, nil, options)
+    local plain = wow.NewClient({ name = "Plain", log = theirs })
+    wow.SetParty(a, plain); wow.Run(3)
+    a.ns.SetShown(a:Member("Plain"), true)
+    return a, plain
+end
+
+test("without PartyMap on their side, quests in common show with their progress", function()
+    local a, plain = common({ Quest(103, false, { 2, 8 }), Quest(100, false, { 1, 8 }) }, { Quest(103, false, { 5, 8 }), Quest(102, false, { 4, 5 }) })
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap())
+    eq(#badges, 1); eq(#markers, 0, "102 is not in common, and nothing may be made up about it")
+    local text = a:Tooltip(badges[1])
+    assert(text:find("You | In progress", 1, true) and text:find("2/8", 1, true) and text:find("Plain | In progress", 1, true) and text:find("5/8", 1, true), text)
+    plain.log[1].objectives[1].numFulfilled = 6; a:Fire("UNIT_QUEST_LOG_CHANGED", "party1"); wow.Run(1)
+    assert(a:Tooltip(a:OpenMap()[1]):find("6/8", 1, true), "progress follows")
+    plain.log = {}; a:Fire("UNIT_QUEST_LOG_CHANGED", "party1"); wow.Run(1); eq(#a:OpenMap(), 0, "they dropped it")
+    wow.Run(25); eq(a.ns.Sync.GetStatus(a:Member("Plain")), "missing")
+    plain.log = { Quest(103, false, { 0, 8 }) }; wow.Run(4); eq(#a:OpenMap(), 1, "also without any event")
+    assert(row(a, "Plain").name.text:find("no PartyMap", 1, true)); eq(row(a, "Plain").alpha, 1)
+    plain.far = true; wow.Run(4); eq(#a:OpenMap(), 0, "the game stopped telling"); eq(row(a, "Plain").alpha, 0.65)
+end)
+
+test("a quest in common at another step never claims a place it does not know", function()
+    -- Alex can hand it in. Plain is still working on it, and the game does not tell Alex where.
+    local a = common({ Quest(103, true, { 8, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    eq(#a:OpenMap(), 0, "no marker of its own")
+    local place = wow.places[103].finish
+    a.map = place[1]; a.gamePins = { a:Marker(place[2], place[3], 20, { questID = 103 }) }
+    local badges, markers = split(a:OpenMap()); eq(#badges, 1); eq(#markers, 0)
+    local text = a:Tooltip(badges[1])
+    assert(text:find("You | Ready to turn in", 1, true) and text:find("Plain | In progress", 1, true) and text:find("5/8", 1, true), text)
+    wow.Reset()
+    a = common({ Quest(103, false, { 5, 8 }) }, { Quest(103, true, { 8, 8 }) }); eq(#a:OpenMap(), 0)
+    a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+    badges = split(a:OpenMap()); eq(#badges, 1)
+    assert(a:Tooltip(badges[1]):find("Plain | Ready to turn in", 1, true))
+end)
+
+test("progress the game does not give is not made up", function()
+    for _, answer in ipairs({ function() return nil end, function() return {} end, function() return wow.SECRET end, function() return { lines = wow.SECRET } end,
+        function() return { lines = { { type = 18, leftText = "Plain" }, { type = 0, leftText = "Something new" } } } end,
+        function() return { lines = { { type = 18, leftText = wow.SECRET }, { type = 8, leftText = wow.SECRET, completed = wow.SECRET } } } end,
+        function() return { lines = { { type = 18, leftText = "Somebody" }, { type = 8, leftText = "- 7/8 Wolf slain", completed = false } } } end }) do
+        wow.Reset()
+        local a = common({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+        a.env.C_TooltipInfo.GetQuestPartyProgress = answer
+        wow.Run(4)
+        a.gamePins = { a:Marker(0.6, 0.1, 20, { questID = 103 }) }
+        local pins = a:OpenMap(); eq(#pins, 1)
+        local text = a:Tooltip(pins[1])
+        assert(text:find("Plain | On this quest", 1, true) and not text:find("7/8", 1, true), text)
+        a.env.SlashCmdList.PARTYMAP("report"); eq(a.env.PartyMapDB.report:find("section failed", 1, true), nil)
+    end
+    wow.Reset()
+    local a = common({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    a.env.C_QuestLog.IsUnitOnQuest = function() return wow.SECRET end; wow.Run(4); eq(#a:OpenMap(), 0, "a hidden answer")
+    a.env.C_TooltipInfo = nil; a.env.C_QuestLog.IsUnitOnQuest = nil; wow.Run(4); eq(#a:OpenMap(), 0, "a game without these functions")
+end)
+
+test("with several players on one quest, everyone gets their own progress", function()
+    local a = client("Alex", { Quest(103, false, { 2, 8 }) })
+    local one, two = wow.NewClient({ name = "Plain", log = { Quest(103, false, { 5, 8 }) } }), wow.NewClient({ name = "Mira", fullName = "Mira Stone", log = { Quest(103, true, { 8, 8 }) } })
+    wow.SetParty(a, one, two); wow.Run(3)
+    eq(a:Member("Plain").common[103].objectives[1].have, 5); eq(a:Member("Plain").common[103].ready, false)
+    eq(a:Member("Mira Stone").common[103].ready, true); eq(a:Member("Mira Stone").common[103].objectives[1].have, 8)
+end)
+
+test("everything a member shares replaces the quests in common", function()
+    local a = client("Alex", { Quest(103, false, { 2, 8 }) })
+    local b = client("Bo", { Quest(103, false, { 5, 8 }), Quest(102, false, { 1, 5 }) })
+    wow.drop = function() return true end
+    wow.SetParty(a, b); wow.Run(4)
+    eq(count(a:Member("Bo").common), 1); eq(a:Member("Bo").active, nil)
+    wow.drop = nil; wow.Run(60)
+    eq(count(a:Member("Bo").active), 2); eq(a:Member("Bo").common, nil)
+    assert(a.env.IsInGroup()); eq(#a.errors, 0)
+end)
+
+test("the report shows what the game tells about the party, without names", function()
+    local a = common({ Quest(103, false, { 2, 8 }) }, { Quest(103, false, { 5, 8 }) })
+    a.env.SlashCmdList.PARTYMAP("report"); a.env.SlashCmdList.PARTYMAP("")
+    local report = a.env.PartyMapDB.report
+    for _, part in ipairs({ "103 Blue true", "1 in common", "leftText=<text> type=18", "completed=false leftText=<text> type=8" }) do assert(report:find(part, 1, true), part .. " not in\n" .. report) end
+    eq(report:find("Plain", 1, true), nil)
+    assert(table.concat(a.prints, "\n"):find("1 quests in common", 1, true), table.concat(a.prints, "\n"))
+end)
+
+test("a quest the other player already has is not shared again", function()
+    local a, _, plain, zone = zoneParty()
+    plain.log = { Quest(100, false, { 0, 8 }) }
+    wow.SetParty(a, plain); wow.Run(6); eq(zone.text, "Share zone quests (1)")
+    zone.scripts.OnClick(zone); wow.Run(12); eq(table.concat(a.pushed, " "), "103"); eq(a.said[1].text, "Shared 1 quest via PartyMap")
+end)
+
 test("clicking shows the quest and changes nothing", function()
     local a = shared({ Quest(102, false, { 1, 8 }) }, { Quest(100, true, { 8, 8 }), Quest(101, true, { 1, 1 }) })
     local pin = a:OpenMap()[1]
@@ -827,7 +924,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.4", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.5", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

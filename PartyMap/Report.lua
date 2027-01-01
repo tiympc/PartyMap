@@ -92,8 +92,8 @@ local function build(map)
     end)
     section("party", function()
         for _, member in ipairs(ns.Sync.members) do
-            add(("%s: %s, shown %s, %d quests, heard %s"):format(member.color.name, ns.Sync.GetStatus(member),
-                tostring(ns.IsShown(member)), count(member.active),
+            add(("%s: %s, shown %s, %d quests, %d in common, heard %s"):format(member.color.name, ns.Sync.GetStatus(member),
+                tostring(ns.IsShown(member)), count(member.active), count(member.common),
                 member.heardAt and ("%.0fs ago"):format(GetTime() - member.heardAt) or "never"))
         end
         add(("messages: sent %d, received %d, failed %d, queued %d"):format(ns.Sync.GetStats()))
@@ -124,6 +124,21 @@ local function build(map)
         if dungeon then add("in " .. dungeon) end
         for id, quest in pairs(active) do
             add(("%d %s, listed under %s"):format(id, ns.Panel.Explain(id, quest, map), text(quest.header)))
+        end
+    end)
+    -- What the game itself tells about the party, unfiltered except for names.
+    section("party on own quests", function()
+        for id in pairs(active) do
+            local parts = {}
+            for _, member in ipairs(ns.Sync.members) do
+                if not member.isSelf then
+                    local ok, on = pcall(C_QuestLog.IsUnitOnQuest, member.unit, id)
+                    parts[#parts + 1] = member.color.name .. " " .. (ok and text(on) or "error " .. tostring(on))
+                end
+            end
+            add(id .. " " .. table.concat(parts, ", "))
+            local data = ns.Try(C_TooltipInfo and C_TooltipInfo.GetQuestPartyProgress, id, true, true)
+            if ns.IsSecret(data) then add("  <secret>") elseif type(data) == "table" and not ns.IsSecret(data.lines) then list(add, data.lines) end
         end
     end)
     -- What the game returns for one zone, unfiltered.
@@ -199,7 +214,8 @@ SlashCmdList.PARTYMAP = ns.Guard(function(input)
     end
     ns.Print("v" .. ns.version)
     for _, member in ipairs(ns.Sync.members) do
-        ns.Print(("%s: %s, %d quests"):format(member.name, ns.Sync.StatusText(member), count(member.active)))
+        local quests, isCommon = ns.Sync.GetQuests(member)
+        ns.Print(("%s: %s, %d quests%s"):format(member.name, ns.Sync.StatusText(member), count(quests), isCommon and " in common" or ""))
     end
     ns.Print("/partymap report makes a report you can copy.")
 end)

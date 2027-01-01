@@ -40,6 +40,11 @@ local lastMap, lastScale, lastWidth, lastHeight
 -- Tooltip
 ---------------------------------------------------------------------------
 
+local function stateText(quest)
+    if quest.unknown then return "On this quest" end
+    return KINDS[quest.ready and "complete" or "objective"].text
+end
+
 local function progressText(objective)
     if objective.done then return "done" end
     if objective.need then return objective.have .. "/" .. objective.need end
@@ -71,17 +76,16 @@ local function showTooltip(pin)
         local me = Sync.members[1]
         local mine = me.active and me.active[quest.id]
         if mine then
-            table.insert(quest.lines, 1, { member = me, name = "You", kind = mine.ready and "complete" or "objective" })
+            table.insert(quest.lines, 1, { member = me, name = "You", quest = mine })
         end
         GameTooltip:AddLine(Quests.GetName(quest.id), Quests.GetColor(quest.id))
         for _, entry in ipairs(quest.lines) do
             local color = entry.member.color
-            GameTooltip:AddDoubleLine(entry.name or entry.member.name, KINDS[entry.kind].text,
+            GameTooltip:AddDoubleLine(entry.name or entry.member.name, stateText(entry.quest),
                 color[1], color[2], color[3], 1, 1, 1)
-            local active = entry.kind == "objective" and entry.member.active and entry.member.active[quest.id]
-            for index, objective in ipairs(active and active.objectives or {}) do
+            for index, objective in ipairs(entry.quest.ready and {} or entry.quest.objectives) do
                 local shade = objective.done and 0.5 or 0.9
-                GameTooltip:AddDoubleLine("  " .. Quests.GetObjectiveName(quest.id, index),
+                GameTooltip:AddDoubleLine("  " .. (objective.name or Quests.GetObjectiveName(quest.id, index)),
                     progressText(objective), shade, shade, shade, shade, shade, shade)
             end
         end
@@ -252,13 +256,18 @@ end
 -- Drawing
 ---------------------------------------------------------------------------
 
--- Calls visit(member, kind, questId, point) for everything that should be on the map.
+-- Calls visit(member, kind, questId, point, quest, isCommon) for everything that should be on the map.
+-- Without PartyMap on their side only the place of the player's own step is known, so a quest in common is
+-- drawn there, whatever step they are at. The tooltip says how far they are.
 local function eachMarker(visit)
+    local mine = Sync.members[1] and Sync.members[1].active or {}
     for _, member in ipairs(Sync.members) do
         if not member.isSelf and member.online and ns.IsShown(member) then
-            for id, quest in pairs(member.active or {}) do
+            local quests, isCommon = Sync.GetQuests(member)
+            for id, quest in pairs(quests) do
+                local step = isCommon and mine[id] or quest
                 for _, point in ipairs(quest.points) do
-                    visit(member, quest.ready and "complete" or "objective", id, point)
+                    visit(member, step.ready and "complete" or "objective", id, point, quest, isCommon)
                 end
             end
         end
@@ -287,11 +296,11 @@ end
 
 local function collect(mapId, width, height)
     local entries = {}
-    eachMarker(function(member, kind, questId, point)
+    eachMarker(function(member, kind, questId, point, quest, isCommon)
         local x, y = project(point, mapId)
         if x then
             entries[#entries + 1] = { x = x * width, y = y * height, member = member, kind = kind,
-                questId = questId, point = point, order = KINDS[kind].order }
+                questId = questId, point = point, quest = quest, isCommon = isCommon, order = KINDS[kind].order }
         end
     end)
     table.sort(entries, function(a, b)
@@ -400,7 +409,7 @@ end
 
 -- True if the local player is at the same step: everything the member still needs, they need too.
 local function sameStep(entry, me)
-    local mine, theirs = me.active and me.active[entry.questId], entry.member.active[entry.questId]
+    local mine, theirs = me.active and me.active[entry.questId], entry.quest
     if not mine or mine.ready ~= theirs.ready then return false end
     if theirs.ready then return true end
     for i, objective in ipairs(theirs.objectives) do
@@ -434,10 +443,11 @@ local function splitShared(entries, anchors)
             local d = (anchor.x - entry.x) ^ 2 + (anchor.y - entry.y) ^ 2
             if not distance or d < distance then nearest, distance = anchor, d end
         end
-        if nearest and sameStep(entry, me) and (distance <= NEAR_MARKER ^ 2 or samePlace(entry, me)) then
+        if nearest and (entry.isCommon or sameStep(entry, me) and (distance <= NEAR_MARKER ^ 2 or samePlace(entry, me))) then
             entry.x, entry.y, entry.radius = nearest.x, nearest.y, nearest.radius
             shared[#shared + 1] = entry
-        else
+        elseif not entry.isCommon or entry.quest.ready == (entry.kind == "complete") then
+            -- On its own, a marker would say that they have to be here. For a quest in common at another step that is not known.
             separate[#separate + 1] = entry
         end
     end
@@ -516,6 +526,7 @@ end
 
 Map.stats = { draws = 0, slowest = 0, pins = 0, shared = 0, moved = 0, existing = 0 }
 local lastChecksum, nextCheck, nextDraw = "", 0, 0
+local hasEntries = false -- also true if they all wait for a marker of the game
 
 function Map.Draw()
     local started = debugprofilestop()
@@ -526,7 +537,8 @@ function Map.Draw()
     stats.shared, stats.moved, stats.existing = 0, 0, 0
     local width, height = (lastWidth or 0) * (lastScale or 1), (lastHeight or 0) * (lastScale or 1)
     local entries = lastMap and collect(lastMap, width, height) or {}
-    if entries[1] then
+    hasEntries = entries[1] ~= nil
+    if hasEntries then
         local anchors, separate, shared
         anchors, lastChecksum = getAnchors()
         separate, shared = splitShared(entries, anchors)
@@ -573,7 +585,7 @@ local function onUpdate()
         Map.dirty = true
     end
     -- Questie adds its icons over several frames, and the game can move its pins at any time.
-    if not Map.dirty and usedPins > 0 and GetTime() >= nextCheck then
+    if not Map.dirty and hasEntries and GetTime() >= nextCheck then
         nextCheck = GetTime() + ANCHOR_CHECK
         local _, checksum = getAnchors()
         Map.dirty = checksum ~= lastChecksum

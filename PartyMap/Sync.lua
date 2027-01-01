@@ -205,6 +205,34 @@ local function shareChanges(force)
     end
 end
 
+-- The quests to show for a member, and whether they are only those in common with the local player.
+function Sync.GetQuests(member)
+    if member.active then return member.active, false end
+    return member.common or {}, true
+end
+
+-- For members whose PartyMap has not answered, the game still tells which of our own quests they have.
+local function readCommon()
+    local mine, read = Sync.members[1] and Sync.members[1].active, {}
+    for _, member in ipairs(Sync.members) do
+        local common, signature
+        if mine and not member.isSelf and member.online and not member.active then
+            common = Quests.GetCommon(member.unit, mine, function(id)
+                read[id] = read[id] or Quests.GetPartyProgress(id) -- one answer holds the whole party
+                for _, player in ipairs(read[id]) do
+                    if Sync.FindSender(player.name) == member then return player.objectives end
+                end
+            end)
+            signature = Protocol.EncodeActive(common)
+        end
+        member.common = common
+        if member.commonSignature ~= signature then
+            member.commonSignature = signature
+            ns.Refresh()
+        end
+    end
+end
+
 local function send(text)
     local ok, result = pcall(C_ChatInfo.SendAddonMessage, Protocol.PREFIX, text, Sync.Channel())
     if ok and (result == nil or result == true or result == 0) then
@@ -239,10 +267,12 @@ local function tick()
     if resendAt and now >= resendAt then
         resendAt, checkAt = nil, now + POLL
         shareChanges(true)
+        readCommon()
         heartbeatAt = now + HEARTBEAT
     elseif not checkAt or now >= checkAt then
         checkAt = now + POLL
         shareChanges(false)
+        readCommon()
     end
     if not inParty() then return end
     if now >= heartbeatAt and #queue == 0 then
@@ -262,9 +292,13 @@ local function tick()
     end
 end
 
+local function checkSoon()
+    checkAt = math.min(checkAt or math.huge, GetTime() + CHANGE_DELAY)
+end
+
 function Sync.QuestsChanged()
     Quests.Invalidate()
-    checkAt = math.min(checkAt or math.huge, GetTime() + CHANGE_DELAY)
+    checkSoon()
 end
 
 ---------------------------------------------------------------------------
@@ -340,6 +374,7 @@ function Sync.Start()
         "QUEST_POI_UPDATE", "PLAYER_ENTERING_WORLD" }) do
         ns.On(event, Sync.QuestsChanged)
     end
+    ns.On("UNIT_QUEST_LOG_CHANGED", checkSoon) -- also for party members
     ns.On("QUEST_DATA_LOAD_RESULT", function() ns.Map.dirty = true end) -- a tooltip may be waiting for text
     Sync.UpdateRoster()
     C_Timer.NewTicker(TICK, ns.Guard(tick))

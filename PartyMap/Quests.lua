@@ -206,11 +206,59 @@ function Quests.GetColor(id)
 end
 
 -- The text comes with the reader's own count, as in "0/8 Wolf slain" or "Wolf slain: 0/8".
+local function withoutCount(text)
+    return (text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", ""))
+end
+
 function Quests.GetObjectiveName(id, index)
     local rows = ns.Try(C_QuestLog.GetQuestObjectives, id)
     local text = type(rows) == "table" and rows[index] and plain(rows[index].text)
-    text = text and text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+    text = text and withoutCount(text)
     if text and text ~= "" then return text end
     load(id)
     return "Objective " .. index
+end
+
+---------------------------------------------------------------------------
+-- Quests in common. About the quests in the player's own log, the game tells who else in the party has them and
+-- how far they are, as its quest log does. That needs no PartyMap on their side. It does not tell which other
+-- quests they have.
+---------------------------------------------------------------------------
+
+-- What the game shows about the party for one quest: a list of { name, objectives }.
+function Quests.GetPartyProgress(id)
+    local players, types = {}, Enum.TooltipDataLineType
+    local data = plain(ns.Try(C_TooltipInfo and C_TooltipInfo.GetQuestPartyProgress, id, true, true))
+    local lines = type(data) == "table" and plain(data.lines)
+    for _, line in ipairs(type(lines) == "table" and types and lines or {}) do
+        local kind, text, player = plain(line.type), plain(line.leftText), players[#players]
+        text = type(text) == "string" and text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^[%s%-]+", "") or nil
+        if kind == types.QuestPlayer then
+            players[#players + 1] = { name = text, objectives = {} }
+        elseif kind == types.QuestObjective and player then
+            local objective = { done = plain(line.completed) == true, name = text and withoutCount(text) }
+            local have, need = (text or ""):match("(%d+)%s*/%s*(%d+)")
+            have, need = tonumber(have), tonumber(need)
+            -- As in the player's own log, only the finished flag says that something is done.
+            if have and (objective.done or have < need) then objective.have, objective.need = have, need end
+            table.insert(player.objectives, objective)
+        end
+    end
+    return players
+end
+
+-- Returns the quests that a unit has in common with the player, like GetActive does. Their places are those of
+-- the player's own quest. "unknown" means that the game says they have it, but not how far they are.
+-- progressOf(id) returns their objectives, or nil.
+function Quests.GetCommon(unit, mine, progressOf)
+    local quests = {}
+    for id, own in pairs(mine) do
+        if plain(ns.Try(C_QuestLog.IsUnitOnQuest, unit, id)) == true then
+            local objectives = progressOf(id) or {}
+            local done = #objectives >= #own.objectives
+            for _, objective in ipairs(objectives) do done = done and objective.done end
+            quests[id] = { ready = done, unknown = not done and not objectives[1], objectives = objectives, points = own.points }
+        end
+    end
+    return quests
 end

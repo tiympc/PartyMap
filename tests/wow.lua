@@ -43,7 +43,7 @@ local function newWidget(kind, parent, template)
 end
 for _, name in ipairs({ "SetFrameStrata", "EnableMouse", "SetMouseMotionEnabled",
     "SetFixedFrameLevel", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap",
-    "SetHighlightTexture", "SetAlpha", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
+    "SetHighlightTexture", "SetWidth", "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild",
     "SetFocus", "HighlightText", "SetNormalFontObject", "SetHighlightFontObject", "SetDisabledFontObject" }) do
     Widget[name] = function() end
 end
@@ -57,6 +57,7 @@ function Widget:SetSize(w, h) self.w, self.h = w, h end
 function Widget:GetSize() return self.w, self.h end
 function Widget:SetHeight(h) self.h = h end
 function Widget:SetScale(s) self.scale = s end
+function Widget:SetAlpha(a) self.alpha = a end
 function Widget:SetFrameLevel(l) self.level = l end
 function Widget:SetPoint(...) self.points[#self.points + 1] = { ... } end
 function Widget:SetAllPoints() end
@@ -117,7 +118,8 @@ function wow.NewClient(options)
         NewTicker = function(period, fn) client.tickers[#client.tickers + 1] = { period = period, at = wow.now + period, fn = fn } end }
     env.SlashCmdList, env.SOUNDKIT, env.PlaySound = {}, { IG_MAINMENU_OPTION_CHECKBOX_ON = 1 }, function() end
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) client.prints[#client.prints + 1] = text end }
-    env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }, QuestTag = { Group = 1, Dungeon = 81 } }
+    env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }, QuestTag = { Group = 1, Dungeon = 81 },
+        TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 } }
     -- World 947 holds continent 1414, which holds zones 1 (its left half) and 2 (its right half).
     local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 } }
     env.C_Map = {
@@ -233,6 +235,12 @@ function wow.NewClient(options)
             end
             return list
         end,
+        -- The game answers from the other player's real log, unless they are too far away.
+        IsUnitOnQuest = function(token, id)
+            local u = unit(token)
+            for _, q in ipairs(u and u.online and not u.far and u.log or {}) do if q.questID == id then return true end end
+            return false
+        end,
         IsPushableQuest = function(id) return not client.unshareable[id] end,
         GetQuestTagInfo = function(id) for _, q in ipairs(client.log) do if q.questID == id and q.tag then return { tagID = q.tag, tagName = "x" } end end end,
         GetLogIndexForQuestID = function(id) for i, q in ipairs(client.log) do if q.questID == id then return i end end end,
@@ -242,6 +250,21 @@ function wow.NewClient(options)
             return place and { { text = "0/8 " .. place.target, numFulfilled = 0, numRequired = 8, finished = false } } or {}
         end,
     }
+    env.C_TooltipInfo = { GetQuestPartyProgress = function(id, omitTitle, ignoreActivePlayer)
+        assert(omitTitle and ignoreActivePlayer)
+        local lines = {}
+        for _, other in ipairs(party() or {}) do
+            for _, q in ipairs(other ~= client and other.online and not other.far and other.log or {}) do
+                if q.questID == id then
+                    lines[#lines + 1] = { type = 18, leftText = "|cffffd100" .. (other.options.fullName or other.name) .. "|r" }
+                    for _, o in ipairs(q.objectives) do
+                        lines[#lines + 1] = { type = 8, leftText = ("- %d/%d %s"):format(o.numFulfilled, o.numRequired, wow.places[id] and wow.places[id].target or "Thing"), completed = o.finished }
+                    end
+                end
+            end
+        end
+        return lines[1] and { type = 24, lines = lines } or nil
+    end }
     -- The limits the real client applies: 255 bytes, a burst of 10, then one message per second.
     env.C_ChatInfo = {
         InChatMessagingLockdown = function() return client.lockdown or false end,

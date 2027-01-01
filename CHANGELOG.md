@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- PartyMap now works without anyone else installing it: tick a party member to see the quests you both have, with their progress, on your map. Once they have PartyMap too, you see all of their quests.
+- The share buttons leave out quests that the game says everyone already has, also for players without PartyMap.
+
 ## 0.1.4
 
 - Fixed: inside a dungeon whose name includes the name of its zone, **Share dungeon quests** also counted and shared the zone's quests.

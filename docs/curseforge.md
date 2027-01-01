@@ -18,13 +18,13 @@ The CurseForge app offers only files of type **Release** by default. Choose Beta
 
 Stop asking your party which quests they're on or checking your quest log to see which quests you share.
 
-* See your party members' quests and objective progress directly on your world map.
-* Get your party members on PartyMap using the Share Addon button so you can track their quests and progress.
+* See the quests you share with your party, and everyone's progress, directly on your world map. It works even if they don't have PartyMap.
+* Get your party members on PartyMap using the Share Addon button to see all of their quests and discover the ones you're missing.
 * Bonus: Share all eligible quests in a zone/dungeon with your entire party in one click, even if they don't have PartyMap.
 
 Just install the addon, open your map and tick the party members whose quests you want to see.
 
-Requires: WoW Forever 1.60.1 and PartyMap installed by each player whose quests you want to see.
+Requires: WoW Forever 1.60.1.
 
 To report an issue, type `/partymap report`.
 

@@ -22,7 +22,7 @@ local function onEnter(row)
     GameTooltip:SetText(member.name, member.color[1], member.color[2], member.color[3])
     GameTooltip:AddLine(Sync.StatusText(member), 1, 1, 1)
     if Sync.GetStatus(member) == "missing" then
-        GameTooltip:AddLine("They need PartyMap for their quests to appear.", 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine("You see the quests you both have. With PartyMap, you would see all of their quests.", 0.7, 0.7, 0.7, true)
     end
     GameTooltip:Show()
 end
@@ -103,10 +103,10 @@ local ZONE_LOCK = 5 -- seconds the buttons stay locked after the last quest
 -- again = quests already put back for someone who was busy, step = counts up so that old timers do nothing
 local sharing
 
--- Someone may still need this quest. Players without PartyMap could have it, but nobody can know.
+-- Someone may still need this quest. That a player without PartyMap has it is known only if the game says so.
 local function someoneLacks(questId)
     for _, member in ipairs(Sync.members) do
-        if not member.isSelf and member.online and not (member.active and member.active[questId]) then return true end
+        if not member.isSelf and member.online and not Sync.GetQuests(member)[questId] then return true end
     end
     return false
 end
@@ -297,7 +297,8 @@ function Panel.Update()
         row.color:SetVertexColor(member.color[1], member.color[2], member.color[3], 1)
         local suffix = SUFFIX[Sync.GetStatus(member)]
         row.name:SetText(member.shortName .. (suffix and " |cff808080(" .. suffix .. ")|r" or ""))
-        row:SetAlpha(suffix and 0.65 or 1)
+        local quests = Sync.GetQuests(member)
+        row:SetAlpha(suffix and not (member.online and next(quests)) and 0.65 or 1) -- faint when there is nothing to show
         row:Show()
     end
     for i = count + 1, #rows do rows[i]:Hide() end

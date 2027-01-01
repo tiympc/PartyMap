@@ -248,7 +248,7 @@ local function questsOf(c)
 end
 
 local clicked -- what the current step clicked, "share" or "quests"
-local steps = {
+local steps; steps = {
     accept = function(c)
         local id, quests = pick(QUESTS), questsOf(c)
         for _, q in ipairs(quests) do if q.questID == id then return end end
@@ -286,6 +286,10 @@ local steps = {
     map = function(c) c.map = pick({ 1, 2, 1414, 947 }); c.scale = pick({ 0.5, 1, 2.5 }); c:OpenMap(5) end,
     tick = function(c) local row = pick(rows(c)); if row then row.scripts.OnClick(row, "LeftButton") end end,
     fold = function(c) local header = c.env.PartyMapPanel.arrow.parent; header.scripts.OnClick(header, "LeftButton") end,
+    plain = function(_, world) -- the one without PartyMap plays too
+        local c = world.all[#world.all]; steps[pick({ "accept", "progress", "drop" })](c)
+        for _, o in ipairs(world.addons) do o:Fire("UNIT_QUEST_LOG_CHANGED", "party1") end
+    end,
     share = function(c) if button(c, "share") and not c.lockdown and c.env.IsInGroup() then clicked = "share" end end,
     zone = function(c) if button(c, "zone") then clicked = "quests" end end,
     dungeonQuests = function(c) if button(c, "dungeon") then clicked = "quests" end end,
@@ -326,7 +330,9 @@ local function play(seed, length)
         local c = client(name, {}); world.addons[i], world.all[i] = c, c
         for _ = 1, 3 do steps.accept(c) end
     end
-    world.all[#world.all + 1] = wow.NewClient({ name = "Plain" })
+    local plain = wow.NewClient({ name = "Plain", log = {} })
+    world.all[#world.all + 1] = plain
+    for _ = 1, 4 do steps.accept(plain) end
     for _, c in ipairs(world.all) do world.party[c] = true end
     wow.SetParty(table.unpack(world.all)); wow.Run(5)
 
@@ -389,7 +395,16 @@ local function play(seed, length)
                     end
                 end
             end
-            eq(c.ns.Sync.GetStatus(c:Member("Plain")), "missing")
+            -- Of the player without PartyMap they see the quests in common, and nothing else.
+            local member, mine, expected = c:Member("Plain"), c.ns.Sync.members[1].active, 0
+            eq(c.ns.Sync.GetStatus(member), "missing")
+            for _, q in ipairs(questsOf(plain)) do
+                local known = member.common[q.questID]
+                eq(known ~= nil, mine[q.questID] ~= nil, c.name .. ": quest in common " .. q.questID)
+                if known then expected = expected + 1; eq(known.ready, q.complete or false); eq(known.unknown, false); eq(known.objectives[1].have, q.objectives[1].numFulfilled) end
+            end
+            eq(count(member.common), expected, c.name .. ": quests in common")
+            for _, pin in ipairs(pins) do for _, e in ipairs(pin.entries) do if e.member == member then assert(mine[e.questId] and member.common[e.questId], "a quest that is not in common") end end end
         end
         check()
     end, debug.traceback)

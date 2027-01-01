@@ -94,7 +94,8 @@ end
 ---------------------------------------------------------------------------
 -- Sharing the zone's quests: the game's own "Share Quest", for each quest on the map being viewed.
 -- Dungeon quests have their own button, because a party that is there for the dungeon may not want the
--- zone's quests. Inside a dungeon, which has no map, only the quests for that dungeon can be shared.
+-- zone's quests. Inside a dungeon, which has no map, it has the quests for that dungeon. The zone button
+-- goes by the viewed map there too.
 ---------------------------------------------------------------------------
 
 -- Every shared quest opens a window for the others, and the game turns away a quest that arrives while
@@ -130,18 +131,19 @@ end
 
 -- A quest belongs to the viewed zone if it has a place there or is listed under the zone in the quest log.
 -- The log also covers quests without a position and quests that are handed in somewhere else.
+-- Dungeon quests are for the dungeon the player is in, or outside, for the dungeons on the viewed map. Being in
+-- a dungeon changes nothing about the zone's quests.
 -- Returns the button it belongs to, "zone" or "dungeon", or nil if it belongs elsewhere.
 local function kindOf(id, quest, place)
-    if place.dungeon then return Quests.IsForDungeon(id, quest, place.dungeon) and "dungeon" or nil end
-    local inZone = place.zone ~= nil and Quests.IsIn(quest, place.zone)
-    if inZone or isOnMap(quest, place.map) then
-        if Quests.IsDungeonQuest(id) then return "dungeon" end
-        if inZone then return "zone" end
-    end
+    if place.dungeon and Quests.IsForDungeon(id, quest, place.dungeon) then return "dungeon" end
+    local elsewhere = not place.dungeon and "dungeon" or nil -- inside a dungeon, other dungeons' quests are for neither button
     for _, entrance in ipairs(place.entrances) do
-        if Quests.IsForDungeon(id, quest, entrance) then return "dungeon" end
+        if Quests.IsForDungeon(id, quest, entrance) then return elsewhere end
     end
-    return isOnMap(quest, place.map) and "zone" or nil
+    if place.zone and Quests.IsIn(quest, place.zone) or isOnMap(quest, place.map) then
+        if Quests.IsDungeonQuest(id) then return elsewhere end
+        return "zone"
+    end
 end
 
 local function getPlace(map)

@@ -516,8 +516,8 @@ test("inside a dungeon the button shares that dungeon's quests", function()
     a.dungeon, a.map = "Deadmines", 947
     wow.SetParty(a, b, plain); wow.Run(6)
     local dungeon = a.env.PartyMapPanel.dungeon
-    eq(dungeon.shown, true); eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.shown, false, "the zone's quests")
-    a.map = 1; a.ns.Refresh(); eq(zone.shown, false, "also while looking at the zone's map"); a.map = 947
+    eq(dungeon.shown, true); eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.shown, false, "the whole world has no quests of its own")
+    a.map = 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "the zone's map"); eq(dungeon.text, "Share dungeon quests (2)"); a.map = 947
     dungeon.scripts.OnClick(dungeon); wow.Run(13)
     eq(#a.pushed, 2); eq(a.pushed[1], 500); eq(a.pushed[2], 501)
     a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(dungeon.shown, false, "no quests for this one")
@@ -528,7 +528,7 @@ test("inside a dungeon the button shares that dungeon's quests", function()
 end)
 
 -- As with "Stormwind" and "Stormwind Stockade": the heading of the zone is part of the dungeon's name.
-test("inside a dungeon named after its zone the zone's quests are not shared", function()
+test("inside a dungeon named after its zone the dungeon button leaves out the zone's quests", function()
     local a, b, plain, zone = zoneParty()
     a.log = { { isHeader = true, title = "Westfall", questID = 0 }, Quest(100, false, { 3, 8 }), Quest(600, false, { 0, 1 }), Quest(601, false, { 0, 1 }),
         { isHeader = true, title = "Westfall Mines", questID = 0 }, Quest(500, false, { 0, 1 }),
@@ -537,10 +537,10 @@ test("inside a dungeon named after its zone the zone's quests are not shared", f
     a.dungeon = "Westfall Mines"
     wow.SetParty(a, b, plain); wow.Run(6)
     local dungeon = a.env.PartyMapPanel.dungeon
-    eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.shown, false)
+    eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.text, "Share zone quests (2)")
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
     local report = a.env.PartyMapDB.report
-    for _, line in ipairs({ "in westfall mines", "100 not in this zone, listed under Westfall", "500 can be shared (dungeon)", "601 can be shared (dungeon)" }) do
+    for _, line in ipairs({ "in westfall mines", "100 can be shared, listed under Westfall", "500 can be shared (dungeon)", "601 can be shared (dungeon)" }) do
         assert(report:find(line, 1, true), line .. " not in\n" .. report)
     end
     dungeon.scripts.OnClick(dungeon); wow.Run(20); eq(table.concat(a.pushed, " "), "500 601")
@@ -570,6 +570,54 @@ test("outside a dungeon its quests have their own button", function()
     a.map = 2; a.ns.Refresh(); eq(dungeon.shown, false, "another zone")
     a.map = 1; a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
     assert(a.env.PartyMapDB.report:find("500 can be shared (dungeon), listed under The Deadmines", 1, true))
+end)
+
+-- From a player's report: inside Gnomeregan with the map of Wetlands open, the zone button was missing and the
+-- report said "not in this zone" for every quest of Wetlands. Gnomeregan's entrance is in Dun Morogh, map 1426.
+local function inGnomeregan()
+    local a, _, plain, zone = zoneParty()
+    a.moreZones = { 1437, 1426 }
+    a.log = { { isHeader = true, title = "Wetlands", questID = 0 }, Quest(1132, true, { 1, 1 }), Quest(98072, false, { 0, 8 }), Quest(98282, false, { 0, 1 }),
+        { isHeader = true, title = "Gnomeregan", questID = 0 }, Quest(2922, true, { 1, 1 }), Quest(2930, false, { 0, 1 }),
+        { isHeader = true, title = "Scarlet Monastery", questID = 0 }, Quest(1050, false, { 0, 1 }),
+        { isHeader = true, title = "Duskwood", questID = 0 }, Quest(173, false, { 0, 6 }) }
+    for _, i in ipairs({ 6, 7, 9 }) do a.log[i].tag = 81 end
+    a.entrances = { [1426] = { "Gnomeregan" } }
+    a.map, a.here, a.dungeon = 1437, 1426, "Gnomeregan"
+    wow.SetParty(a, plain); wow.Run(6)
+    return a, zone, a.env.PartyMapPanel.dungeon
+end
+
+test("inside a dungeon the zone button goes by the map you look at", function()
+    local a, zone, dungeon = inGnomeregan()
+    eq(zone.text, "Share zone quests (3)"); eq(zone.shown, true); eq(dungeon.text, "Share dungeon quests (2)"); eq(dungeon.shown, true)
+    a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
+    local report = a.env.PartyMapDB.report
+    for _, line in ipairs({ "map 1437", "in gnomeregan", "1132 can be shared, listed under Wetlands", "98072 can be shared, listed under Wetlands",
+        "98282 can be shared, listed under Wetlands", "2922 can be shared (dungeon)", "2930 can be shared (dungeon)",
+        "1050 not in this zone", "173 not in this zone" }) do
+        assert(report:find(line, 1, true), line .. " not in\n" .. report)
+    end
+    zone.scripts.OnClick(zone); wow.Run(25); eq(table.concat(a.pushed, " "), "1132 98072 98282", "only the zone's")
+    dungeon.scripts.OnClick(dungeon); wow.Run(25); eq(table.concat(a.pushed, " "), "1132 98072 98282 2922 2930", "then only the dungeon's")
+end)
+
+test("the map changes only the zone button, and the dungeon only the dungeon button", function()
+    local a, zone, dungeon = inGnomeregan()
+    a.map = 2; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "Duskwood"); eq(dungeon.text, "Share dungeon quests (2)")
+    a.map = 1; a.ns.Refresh(); eq(zone.shown, false, "no quests in Westfall"); eq(dungeon.text, "Share dungeon quests (2)")
+    a.map = 1437; a.dungeon = "Scarlet Monastery - Library"; a.ns.Refresh()
+    eq(zone.text, "Share zone quests (3)"); eq(dungeon.text, "Share dungeon quests (1)")
+    a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(zone.text, "Share zone quests (3)"); eq(dungeon.shown, false)
+    a.dungeon = nil; a.ns.Refresh(); eq(zone.text, "Share zone quests (3)", "outside"); eq(dungeon.shown, false, "no entrance in Wetlands")
+end)
+
+test("inside a dungeon the quests of another dungeon on the map are for neither button", function()
+    local a, zone, dungeon = inGnomeregan()
+    a.entrances[1437] = { "Scarlet Monastery" }; a.log[2].tag = 81 -- listed under Wetlands but marked as a dungeon quest
+    a.ns.Refresh(); eq(zone.text, "Share zone quests (2)"); eq(dungeon.text, "Share dungeon quests (2)")
+    a.log[9].tag = nil; a.ns.Refresh(); eq(zone.text, "Share zone quests (2)", "without the game's mark"); eq(dungeon.text, "Share dungeon quests (2)")
+    a.dungeon = nil; a.ns.Refresh(); eq(zone.text, "Share zone quests (2)"); eq(dungeon.text, "Share dungeon quests (2)", "outside: for the dungeon on this map")
 end)
 
 test("only one of the two buttons shares at a time", function()
@@ -999,7 +1047,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.7", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.8", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

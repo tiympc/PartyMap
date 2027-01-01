@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- Fixed: **Share zone quests** was missing while you were inside a dungeon, whatever map you had open. It now goes by the zone on your map there too, next to **Share dungeon quests** for the dungeon you are in.
+
 ## 0.1.7
 
 - The PartyMap box is now as wide as its longest name, so "(no PartyMap)" is no longer cut off.

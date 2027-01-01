@@ -282,7 +282,7 @@ local steps; steps = {
     lockdown = function(c) c.lockdown = not c.lockdown end,
     hidden = function(c) c.secret = not c.secret; c:Fire("GROUP_ROSTER_UPDATE") end,
     raid = function(_, world) if math.random(3) == 1 or wow.raid then wow.raid = not wow.raid; for _, o in ipairs(world.addons) do o:Fire("GROUP_ROSTER_UPDATE") end end end,
-    dungeon = function(c) c.dungeon = not c.dungeon and pick({ "Deadmines", "Wailing Caverns" }) or nil; c.map = c.dungeon and 947 or 1 end,
+    dungeon = function(c) c.dungeon = not c.dungeon and pick({ "Deadmines", "Wailing Caverns" }) or nil; c.map = pick({ 1, 2, 947 }) end,
     map = function(c) c.map = pick({ 1, 2, 1414, 947 }); c.here = pick({ 1, 2, 11, 947 }); c.scale = pick({ 0.5, 1, 2.5 }); c:OpenMap(5) end,
     tick = function(c) local row = pick(rows(c)); if row then row.scripts.OnClick(row, "LeftButton") end end,
     fold = function(c) local header = c.env.PartyMapPanel.arrow.parent; header.scripts.OnClick(header, "LeftButton") end,
@@ -322,6 +322,16 @@ local function checkPanel(c)
     end
     eq(#rows(c), c.env.PartyMapDB.collapsed and 0 or math.max(0, #c.ns.Sync.members - 1), "names in the box")
     for _, row in ipairs(rows(c)) do assert(row.name:GetStringWidth() + 49 <= c.env.PartyMapPanel.w, "a name does not fit in the box") end
+    -- Being in a dungeon never takes a quest away from the zone button, except for that dungeon's own.
+    local me, inside = c.ns.Sync.members[1], c.dungeon
+    for id, quest in pairs(inside and me and me.active or {}) do
+        local now = c.ns.Panel.Explain(id, quest, c.map)
+        c.dungeon = nil
+        local outside = c.ns.Panel.Explain(id, quest, c.map)
+        c.dungeon = inside
+        assert(now == outside or outside:find("(dungeon)", 1, true) or now:find("(dungeon)", 1, true) and quest.header ~= "Westfall",
+            id .. " in " .. inside .. ": " .. now .. ", outside: " .. outside)
+    end
 end
 
 -- Every symbol on the map belongs to a player whose quest there is in that state: ? finished, diamond in progress.

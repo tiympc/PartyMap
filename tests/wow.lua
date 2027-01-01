@@ -123,14 +123,16 @@ function wow.NewClient(options)
     env.Enum = { UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }, QuestTag = { Group = 1, Dungeon = 81 },
         TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 } }
     -- World 947 holds continent 1414, which holds zones 1 (its left half) and 2 (its right half).
-    local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 }, [11] = { 1, 5 } }
+    local maps = { [947] = { 0, 1 }, [1414] = { 947, 2 }, [1] = { 1414, 3 }, [2] = { 1414, 3 }, [11] = { 1, 5 }, [1437] = { 1414, 3 }, [1426] = { 1414, 3 } }
     env.C_Map = {
-        GetMapInfo = function(id) return maps[id] and { mapID = id, name = ({ "Westfall", "Duskwood", [1414] = "Kalimdor", [947] = "Azeroth" })[id], parentMapID = maps[id][1], mapType = maps[id][2] } end,
+        GetMapInfo = function(id) return maps[id] and { mapID = id, name = ({ "Westfall", "Duskwood", [1414] = "Kalimdor", [947] = "Azeroth", [1437] = "Wetlands", [1426] = "Dun Morogh" })[id], parentMapID = maps[id][1], mapType = maps[id][2] } end,
         GetBestMapForUnit = function() return client.here or client.map end,
         GetFallbackWorldMapID = function() return 947 end,
         GetMapChildrenInfo = function(id, kind, deep)
             assert(id == 947 and kind == 3 and deep)
-            return { { mapID = 1 }, { mapID = 2 } }
+            local list = { { mapID = 1 }, { mapID = 2 } }
+            for _, map in ipairs(client.moreZones or {}) do list[#list + 1] = { mapID = map } end
+            return list
         end,
         GetMapRectOnMap = function(map, top)
             if top == 1414 and map == 1 then return 0, 0.5, 0, 1 elseif top == 1414 and map == 2 then return 0.5, 1, 0, 1 end

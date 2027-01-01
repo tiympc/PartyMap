@@ -1,7 +1,7 @@
 -- PartyMap: see your party's quests on the world map.
 local ADDON, ns = ...
 
-ns.version = "0.1.2"
+ns.version = "0.1.3"
 
 -- Slot 1 is always the local player. The others stay with a member for the whole party session.
 ns.COLORS = {

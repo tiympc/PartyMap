@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- When you share a zone's or dungeon's quests and someone in your party has no PartyMap, one short line such as "Shared 5 quests via PartyMap" appears in party chat, so they know where the quests come from. It appears at most once a minute.
+
 ## 0.1.2
 
 - **Share dungeon quests** is now a separate button, so a party that is there for the dungeon does not get the zone's quests too. It is there at the entrance and inside the dungeon. **Share zone quests** no longer includes dungeon quests.

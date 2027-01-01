@@ -113,7 +113,7 @@ end
 test("no report section fails", function()
     local a = session()
     assert(not a.env.PartyMapDB.report:find("section failed", 1, true), a.env.PartyMapDB.report)
-    eq(#a.said, 1); eq(#a.pushed, 3)
+    eq(#a.said, 2, "the invitation and one note"); eq(#a.pushed, 3)
 end)
 
 -- Replaces one game function for a client, or puts it back.
@@ -348,7 +348,11 @@ local function play(seed, length)
             wow.Run(pick({ 0.1, 0.5, 2, 6 }))
             for _, o in ipairs(world.addons) do
                 local said = #o.said - before[o].said
-                assert(said == (o == c and clicked == "share" and 1 or 0), o.name .. " posted without a click, or a click posted " .. said)
+                if o == c and clicked == "quests" then
+                    assert(said <= 1 and (said == 0 or o.said[#o.said].text:find("^Shared %d+ quests? via PartyMap$")), "sharing quests posted " .. said)
+                else
+                    assert(said == (o == c and clicked == "share" and 1 or 0), o.name .. " posted without a click, or a click posted " .. said)
+                end
                 assert(#o.pushed == before[o].pushed or allowed[o], o.name .. " shared quests without a click")
                 if o.env.PartyMapPanel.zone.text ~= "Quests shared" and not o.env.PartyMapPanel.zone.disabled then allowed[o] = nil end
             end

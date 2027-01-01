@@ -59,15 +59,20 @@ local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see e
 local SHARE_PAUSE = 10 -- seconds the button stays locked, so that nobody can spam the invitation
 local sharePaused = false
 
--- Posts the invitation in party chat. Only a click on Share addon may call this; PartyMap never posts by itself.
+-- Posts in party chat. Only a click on one of the share buttons may call this; PartyMap never posts by itself.
+-- Returns false during some fights, when the game refuses chat that an addon started.
+local function post(text)
+    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return false end
+    C_ChatInfo.SendChatMessage(text, Sync.Channel())
+    return true
+end
+
 function Panel.Share()
     if sharePaused or not IsInGroup() then return end
-    -- During some fights the game refuses chat that an addon started, so the message could not be sent.
-    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+    if not post(INVITE) then
         ns.Print("The game is limiting chat right now. Try again after the fight.")
         return
     end
-    C_ChatInfo.SendChatMessage(INVITE, Sync.Channel())
     sharePaused = true
     frame.share:SetEnabled(false)
     C_Timer.After(SHARE_PAUSE, function()
@@ -240,11 +245,22 @@ end
 ns.On("CHAT_MSG_SYSTEM", onAnswer)
 ns.On("UI_INFO_MESSAGE", function(_, text) onAnswer(text) end)
 
+-- Tells players without PartyMap where the quests that pop up come from. It is part of the click, so it
+-- appears just before the first quest.
+local NOTE_PAUSE = 60 -- seconds until the note can appear again, however often quests are shared
+local notedAt = -NOTE_PAUSE
+
+local function postNote(quests)
+    if GetTime() - notedAt < NOTE_PAUSE or not someoneNeedsInvite() then return end
+    if post(("Shared %d %s via PartyMap"):format(quests, quests == 1 and "quest" or "quests")) then notedAt = GetTime() end
+end
+
 -- kind is "zone" or "dungeon"
 function Panel.ShareQuests(kind)
     if sharing then return end
     local list = questsToShare()[kind]
     if not list[1] then return end
+    postNote(#list)
     sharing = { kind = kind, left = list, again = {}, step = 0 }
     shareNext()
 end

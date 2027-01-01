@@ -370,7 +370,26 @@ test("Share zone quests offers each quest on this map, one at a time", function(
     eq(#a.pushed, 2); eq(a.pushed[2], 103, "the map that was open at the click counts"); eq(zone.text, "Sharing (1 left)")
     wow.Run(4); eq(zone.disabled, true, "still locked"); eq(zone.text, "Quests shared")
     wow.Run(5); eq(zone.disabled, false); eq(zone.text, "Share zone quests (1)", "zone 2"); wow.Run(20); eq(#a.pushed, 2)
-    eq(#a.said, 0, "chat")
+    eq(#a.said, 1); eq(a.said[1].text, "Shared 2 quests via PartyMap")
+end)
+
+test("sharing quests posts one short note, only for players without PartyMap", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b, plain); wow.Run(25); eq(#a.said, 0)
+    zone.scripts.OnClick(zone)
+    eq(#a.said, 1, "with the click, not later"); eq(a.said[1].text, "Shared 2 quests via PartyMap"); eq(a.said[1].type, "PARTY")
+    wow.Run(15); eq(#a.said, 1, "one note for the whole list"); eq(#a.pushed, 2)
+    zone.scripts.OnClick(zone); wow.Run(15); eq(#a.pushed, 4); eq(#a.said, 1, "not again within a minute")
+    wow.Run(40); a.map = 2; a.ns.Refresh(); zone.scripts.OnClick(zone); eq(#a.said, 2); eq(a.said[2].text, "Shared 1 quest via PartyMap")
+end)
+
+test("no note when everyone has PartyMap or the game limits chat", function()
+    local a, b, plain, zone = zoneParty()
+    wow.SetParty(a, b); wow.Run(6); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.pushed, 1); eq(#a.said, 0, "everyone has it")
+    wow.SetParty(a, b, plain); wow.Run(6); a.lockdown = true
+    local prints = #a.prints
+    zone.scripts.OnClick(zone); wow.Run(12); eq(#a.pushed, 3, "the quests still go out"); eq(#a.said, 0); eq(#a.prints, prints)
+    a.lockdown = false; wow.Run(5); eq(#a.said, 0, "not sent afterwards"); zone.scripts.OnClick(zone); eq(#a.said, 1, "a refused note does not count")
 end)
 
 test("Share zone quests leaves out what cannot be shared or everyone has", function()
@@ -787,7 +806,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.2", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.3", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

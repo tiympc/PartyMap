@@ -314,6 +314,8 @@ function wow.NewClient(options)
             if client.allowance < 1 then client.throttled = (client.throttled or 0) + 1; return 3 end
             client.allowance = client.allowance - 1
             if not party() then return 5 end
+            client.messages = client.messages or {}
+            client.messages[#client.messages + 1] = text
             wow.wire[#wow.wire + 1] = { from = client, prefix = prefix, text = text, channel = channel }
             return 0
         end,

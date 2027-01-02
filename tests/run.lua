@@ -596,6 +596,66 @@ test("the report names the place and the quests still to do", function()
     assert(report:find("zones 1426: 0 of %d+ done, still open: %d+ ") and report:find("dungeons 231: 1 of 11 done, still open: 2904 2924 2926", 1, true), report)
 end)
 
+-- Alex and TheNos look at Dun Morogh; TheNos has finished some of it, and 2 of 11 in Gnomeregan.
+local function progressPair(change)
+    wow.Reset()
+    local a, b = looker(), wow.NewClient({ name = "TheNos", log = { Quest(100, false, { 0, 8 }) } })
+    a.map, b.map, b.completed = 1426, 1426, { [2922] = true, [2924] = true }
+    if change then change(a, b) end
+    b:Load(); finish(b, "zones", 1426, 1); wow.SetParty(a, b); wow.Run(12)
+    return a, b
+end
+
+test("party members with PartyMap show how much of the same place they have finished", function()
+    local a, b = progressPair()
+    local function shown() a.ns.Refresh(); return row(a, "TheNos").percent.text end
+    eq(shown(), "1%"); eq(row(b, "Alex").percent.text, "0%")
+    local r = row(a, "TheNos"); r.scripts.OnEnter(r); local text = table.concat(a.env.GameTooltip.lines, "\n"); assert(text:find("Dun Morogh: 1 of %d+ quests done"), text)
+    a.dungeon, a.dungeonMap = "Gnomeregan", 90; eq(shown(), "18%", "2 of 11 in the dungeon")
+    a.dungeon, a.dungeonMap = nil, nil; a.map = 1437; eq(shown(), "0%", "nothing in the Wetlands")
+    r.scripts.OnEnter(r); text = table.concat(a.env.GameTooltip.lines, "\n"); assert(text:find("Wetlands: no quests done", 1, true), text)
+    a.map = 1; eq(shown(), "", "no quests known here"); a.map = 1426
+    -- A hand-in. The game calls the quest finished only two seconds later.
+    b:Fire("QUEST_TURNED_IN", 1); wow.Run(2); finish(b, "zones", 1426, 999); wow.Run(12); eq(shown(), "100%")
+    b.online = false; a:Fire("UNIT_CONNECTION", "party1", false); eq(shown(), "", "offline")
+end)
+
+test("a long list of finished quests counts only once all of it has arrived", function()
+    local a = looker(); wow.SetParty(a, wow.NewClient({ name = "Plain", log = {} })); wow.Run(3)
+    local P, them = a.ns.Protocol, a:Member("Plain")
+    local first = P.EncodeProgress({ { kind = "zones", id = 1437, done = 5, total = 10 } })[1]:gsub("^D:0", "D:1")
+    a:Fire("CHAT_MSG_ADDON", P.PREFIX, first, "PARTY", "Plain"); eq(row(a, "Plain").percent.text, "", "the rest is on its way")
+    a:Fire("CHAT_MSG_ADDON", P.PREFIX, P.EncodeProgress({ { kind = "zones", id = 1426, done = 20, total = 50 } })[1], "PARTY", "Plain")
+    eq(row(a, "Plain").percent.text, "40%"); eq(a.ns.Sync.GetProgress(them, "zones", 1437), 5)
+end)
+
+test("a member without PartyMap has no percentage", function()
+    local a = looker(); wow.SetParty(a, wow.NewClient({ name = "Plain", log = {}, completed = { [2922] = true } })); wow.Run(40)
+    a.ns.Refresh(); eq(row(a, "Plain").percent.text, ""); eq(a.ns.Sync.GetProgress(a:Member("Plain"), "zones", 1426), nil)
+end)
+
+test("percentages are sent only for a newcomer or after a hand-in", function()
+    local _, b = progressPair()
+    local function count() local n = 0; for _, text in ipairs(b.messages) do if text:find("^D:") then n = n + 1 end end return n end
+    local first = count(); assert(first >= 1 and first <= 2, first); wow.Run(300); eq(count(), first, "nothing new")
+    b:Fire("QUEST_TURNED_IN", 1); wow.Run(20); eq(count(), first, "a quest that does not count")
+    b.completed[2926] = true; b:Fire("QUEST_TURNED_IN", 2926); wow.Run(20); eq(count(), first + 1)
+end)
+
+test("finished quests survive the trip, also for every place at once", function()
+    local P, places = looker().ns.Protocol, {}
+    for kind, list in pairs(looker().ns.QuestData) do if kind == "zones" or kind == "dungeons" then
+        for id in pairs(list) do places[#places + 1] = { kind = kind, id = id, done = 100, total = 145 } end
+    end end
+    local messages, got = P.EncodeProgress(places), 0; assert(#messages <= 5, #messages)
+    for i, text in ipairs(messages) do
+        assert(#text <= 250, #text); local m = P.Parse(text); eq(m.type, "progress"); eq(m.left, #messages - i)
+        for _, list in pairs(m.places) do for _, p in pairs(list) do eq(p.done, 100); eq(p.total, 145); got = got + 1 end end
+    end
+    eq(got, #places); eq(P.EncodeProgress({})[1], "D:0:"); eq(P.Parse("D:0:").type, "progress")
+    for _, bad in ipairs({ "D:", "D:0", "D::", "D:0:x1/1/1", "D:0:z1/2/1", "D:0:z1/0/0", "D:0:z1/1", "D:0:z1/1/1/1", "D:zz:z1/1/1", "D:0:z-1/1/2", "D:0:z1234567/1/2" }) do eq(P.Parse(bad), nil, bad) end
+end)
+
 test("no line while the game hides who the player is, and it comes back", function()
     local a, line = looker(function(a) a.secret = true end); eq(line.shown, false)
     a.secret = nil; a.ns.Refresh(); eq(line.shown, true)
@@ -1308,7 +1368,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.12", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.13", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

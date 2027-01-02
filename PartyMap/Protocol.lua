@@ -3,9 +3,12 @@
 --   H:<protocol>:<version>                     hello, please send me your quests
 --   B:<seq>:0                                  heartbeat, lets others notice a lost message
 --   S:A:<seq>:<part>:<total>:<data>            one part of a full snapshot of the accepted quests
+--   D:<left>:<place>/<done>/<quests>,...       finished quests per place, and how many such messages follow. A place is
+--                                              z and a map, or d and a dungeon. Places with none finished are left out.
+--                                              Versions before 0.1.13 ignore it.
 --
 -- 0.2.0 and 0.3.0 also send S:V with available quests, and a second number in B for them. Both are ignored.
--- Numbers in S are base 36. Quest positions are a map ID and two digits each for x and y. A snapshot always replaces the previous one of its kind.
+-- Numbers in S and D are base 36. Quest positions are a map ID and two digits each for x and y. A snapshot always replaces the previous one of its kind.
 local _, ns = ...
 local Protocol = {}
 ns.Protocol = Protocol
@@ -131,6 +134,39 @@ function Protocol.Split(seq, data)
     return messages
 end
 
+-- places = { { kind = "zones" or "dungeons", id, done, total }, ... }
+function Protocol.EncodeProgress(places)
+    local chunks, records = { "" }, {}
+    for _, place in ipairs(places) do
+        records[#records + 1] = ("%s%s/%s/%s"):format(place.kind:sub(1, 1), encodeNumber(place.id), encodeNumber(place.done), encodeNumber(place.total))
+    end
+    table.sort(records) -- the same progress is always the same text
+    for _, record in ipairs(records) do
+        local chunk = chunks[#chunks]
+        if #chunk + #record >= CHUNK then
+            chunks[#chunks + 1] = record
+        else
+            chunks[#chunks] = chunk == "" and record or chunk .. "," .. record
+        end
+    end
+    local messages = {}
+    for i, chunk in ipairs(chunks) do messages[i] = ("D:%s:%s"):format(encodeNumber(#chunks - i), chunk) end
+    return messages
+end
+
+local KINDS = { z = "zones", d = "dungeons" }
+-- Returns { zones = { [map] = { done, total } }, dungeons = ... }, or nil for anything malformed.
+local function decodeProgress(data)
+    local places = { zones = {}, dungeons = {} }
+    for record in data:gmatch("[^,]+") do
+        local kind, id, done, total = record:match("^([zd])(%w+)/(%w+)/(%w+)$")
+        id, done, total = decodeNumber(id), decodeNumber(done), decodeNumber(total)
+        if not id or not done or not total or total == 0 or done > total then return nil end
+        places[KINDS[kind]][id] = { done = done, total = total }
+    end
+    return places
+end
+
 function Protocol.Hello()
     return ("H:%d:%s"):format(Protocol.VERSION, ns.version)
 end
@@ -156,6 +192,11 @@ function Protocol.Parse(message)
         if seq and part and total and part >= 1 and part <= total and total <= MAX_PARTS then
             return { type = "part", seq = seq, part = part, total = total, data = data }
         end
+    elseif kind == "D" then
+        local left, data = rest:match("^(%w+):(.*)$")
+        left = decodeNumber(left)
+        local places = left and left < MAX_PARTS and decodeProgress(data)
+        if places then return { type = "progress", left = left, places = places } end
     end
     return nil
 end

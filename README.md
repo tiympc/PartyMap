@@ -2,7 +2,7 @@
 
 **Open your map. Quest together.**
 
-### [Download PartyMap 0.1.12](https://github.com/tiympc/PartyMap/releases/download/v0.1.12/PartyMap-0.1.12.zip)
+### [Download PartyMap 0.1.13](https://github.com/tiympc/PartyMap/releases/download/v0.1.13/PartyMap-0.1.13.zip)
 
 Stop asking your party which quests they're on or checking your quest log to see which quests you share.
 
@@ -20,12 +20,12 @@ To report an issue, type `/partymap report`.
 
 You can use PartyMap alone. Party members who install it too share all of their quests with you. Installing the same version is best.
 
-1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.12/PartyMap-0.1.12.zip) and unzip it.
+1. [Download PartyMap](https://github.com/tiympc/PartyMap/releases/download/v0.1.13/PartyMap-0.1.13.zip) and unzip it.
 2. Move the `PartyMap` folder into the Forever AddOns folder:
    - **Windows:** `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`
    - **Mac:** `/Applications/World of Warcraft/_forever_/Interface/AddOns/`
 
-   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.12/PartyMap/…`.
+   Create `Interface` and `AddOns` if they do not exist. The result must be `AddOns/PartyMap/PartyMap.toc`, not `AddOns/PartyMap-0.1.13/PartyMap/…`.
 3. Restart the game. On the character screen, open **AddOns** and check that PartyMap is enabled.
 
 To update, close the game, delete the old `PartyMap` folder and install the new one the same way.
@@ -41,7 +41,7 @@ Join a party and open the world map. The panel is in the lower left corner. Clic
 - **Share zone quests**, at the bottom of the panel, shares every quest you have on the map you are looking at, or under that zone in your quest log (on a continent or the whole world: for the zone you are in). It goes by the map inside a dungeon too. It uses the game's own quest sharing, so it also works for players without PartyMap. Quests go out one at a time, because each opens a window for the others: the next one follows as soon as everyone has answered, or after 3 seconds. Someone who was busy gets that quest once more at the end. You can close the map while it runs. It leaves out dungeon quests, quests the game does not let you share and quests everyone is known to have.
 - **Share dungeon quests** does the same for dungeon quests only, so a party that is there for the dungeon does not get the zone's quests too. It appears on the map of the zone with the dungeon's entrance, and inside the dungeon, where it shares only the quests for that dungeon, whatever map is open.
 - When you share quests with either button and someone in your party has no PartyMap, one short line such as "Shared 5 quests via PartyMap" appears in party chat, so they know where the quests came from. It counts only quests that someone accepted, and does not appear if nobody accepted any. It comes once everyone has answered, at most 15 seconds after the last quest. It appears at most once a minute, and not while the game limits chat during a fight.
-- **Zone quests: 62% done** is how much of the zone on the map you have finished yourself. In a dungeon it is about the dungeon. Point at it for the numbers, also for the dungeons in the zone. It counts only quests your character can do, and leaves out repeatable, seasonal and profession quests.
+- **Zone quests: 62% done** is how much of the zone on the map you have finished yourself. In a dungeon it is about the dungeon. Point at it for the numbers, also for the dungeons in the zone. It counts only quests your character can do, and leaves out repeatable, seasonal and profession quests. The percentage next to a party member is how much of the same place they have finished. They need PartyMap 0.1.13 or newer for that, because the game does not tell it.
 - `/partymap` prints the sync status.
 
 ## Report a problem
@@ -64,7 +64,7 @@ The report has version numbers, sync status, quest numbers and positions, the ma
 - PartyMap shows the positions the game gives for each quest, usually one point per area and not every single spawn.
 - A quest without a position from the game cannot be shown. If all are missing, check that quest guidance is turned on in the game's options.
 - Sharing works in parties of up to five and pauses in raids.
-- In the background, PartyMap sends only quest numbers, progress counts and quest positions, and only to your party. It never sends where you are.
+- In the background, PartyMap sends only quest numbers, progress counts, quest positions and how many quests you have finished in each zone and dungeon, and only to your party. It never sends where you are.
 
 ## Development
 

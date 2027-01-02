@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- New: each party member with PartyMap 0.1.13 or newer has a percentage next to their name: how much of the same zone or dungeon they have finished.
+
 ## 0.1.12
 
 - New: the box shows how much of a zone you have finished, such as "Zone quests: 62% done". In a dungeon it shows the dungeon instead. Point at it to see the numbers, also for the dungeons in the zone.

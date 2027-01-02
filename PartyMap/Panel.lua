@@ -7,6 +7,7 @@ local Sync, Quests = ns.Sync, ns.Quests
 
 local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- WIDTH is the least; BOTTOM is the space under everything
 local AROUND_NAME = 52 -- what a row needs besides its text: the checkbox, the diamond and the space at both ends
+local PERCENT = 34 -- what "100%" needs beside the name
 local FOOTER = 24 -- the row of the zone or dungeon button, with a gap above it
 local frame, rows = nil, {}
 
@@ -22,6 +23,11 @@ local function onEnter(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(member.name, member.color[1], member.color[2], member.color[3])
     GameTooltip:AddLine(Sync.StatusText(member), 1, 1, 1)
+    local place = ns.Progress.GetPlaces(WorldMapFrame:GetMapID())[1]
+    if place then
+        local done, total = Sync.GetProgress(member, place.kind, place.id)
+        if done then GameTooltip:AddLine(("%s: %s quests done"):format(place.name, total and ("%d of %d"):format(done, total) or "no"), 1, 1, 1) end
+    end
     if Sync.GetStatus(member) == "missing" then
         GameTooltip:AddLine("You see the quests you both have while they are near you. With PartyMap, you would see all of their quests.", 0.7, 0.7, 0.7, true)
     elseif Sync.GetStatus(member) == "far" then
@@ -50,6 +56,8 @@ local function createRow(index)
     row.name:SetPoint("LEFT", row.color, "RIGHT", 5, 0) -- no right end, so the text is never cut off
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
+    row.percent = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    row.percent:SetPoint("RIGHT", -4, 0)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row:SetScript("OnClick", ns.Guard(onClick))
     row:SetScript("OnEnter", ns.Guard(onEnter))
@@ -349,8 +357,8 @@ local function updateShareButton(button, kind, label, quests, collapsed)
 end
 
 -- One line: how much of the zone on the map, or of the dungeon the player is in, is finished.
-local function updateProgress(collapsed)
-    local place = not collapsed and ns.Progress.GetPlaces(WorldMapFrame:GetMapID())[1]
+local function updateProgress(place, collapsed)
+    place = not collapsed and place
     if place then
         local percent = ns.Progress.Percent(place.done, place.total)
         frame.progress.text:SetText(("%s quests: %d%% done"):format(place.kind == "zones" and "Zone" or "Dungeon", percent))
@@ -378,6 +386,7 @@ function Panel.Update()
     local collapsed = PartyMapDB.collapsed
     local others = math.max(0, #Sync.members - 1) -- the first member is the local player
     local count, width = collapsed and 0 or others, WIDTH
+    local place = ns.Progress.GetPlaces(WorldMapFrame:GetMapID())[1]
     -- Folded away, the rows still set the width, so that no button moves under the mouse.
     for i = 1, others do
         local row, member = rows[i], Sync.members[i + 1]
@@ -394,7 +403,10 @@ function Panel.Update()
         row:SetAlpha(suffix and not (member.online and next(quests)) and 0.65 or 1) -- faint when there is nothing to show
         row:SetShown(not collapsed)
         local text = row.name:GetStringWidth()
-        if not ns.IsSecret(text) then width = math.max(width, math.ceil(text) + AROUND_NAME) end
+        if not ns.IsSecret(text) then width = math.max(width, math.ceil(text) + AROUND_NAME + (member.progress and PERCENT or 0)) end
+        local done, total
+        if place then done, total = Sync.GetProgress(member, place.kind, place.id) end
+        row.percent:SetText(done and ns.Progress.Percent(done, total or 1) .. "%" or "") -- for the same place as the line below
     end
     frame:SetWidth(width)
     frame.zone:SetWidth(width - 16)
@@ -404,7 +416,7 @@ function Panel.Update()
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
     frame.share:SetShown(not collapsed and someoneNeedsInvite())
-    local progress = updateProgress(collapsed)
+    local progress = updateProgress(place, collapsed)
     local rowsShown = alone and 1 or count
     frame.progress:SetPoint("TOPLEFT", 0, -HEADER - rowsShown * ROW)
     frame.progress:SetPoint("TOPRIGHT", 0, -HEADER - rowsShown * ROW)

@@ -80,6 +80,7 @@ end
 local function forget(member)
     member.active, member.seq, member.parts = nil, nil, nil
     member.heardAt, member.protocol = nil, nil
+    member.progress, member.progressParts = nil, nil
 end
 
 local function chooseSlot(member, members)
@@ -213,6 +214,36 @@ local function shareChanges(force)
     end
 end
 
+-- Finished quests per zone and dungeon. Counting them all takes a moment, so only after a hand-in or for a newcomer.
+-- The game can be late to call a quest finished, so a hand-in is looked at twice.
+local progressChecks = 0
+local function shareProgress(force)
+    if not inParty() or not force and progressChecks == 0 then return end
+    progressChecks = math.max(0, progressChecks - 1)
+    local places = ns.Progress.GetAll()
+    if not places then
+        progressChecks = 1 -- try again at the next check
+        return
+    end
+    local messages = Protocol.EncodeProgress(places)
+    local all = table.concat(messages, " ")
+    if all == own.progress and not force then return end
+    own.progress = all
+    for i = #queue, 1, -1 do
+        if queue[i].isProgress then table.remove(queue, i) end
+    end
+    for _, text in ipairs(messages) do queue[#queue + 1] = { text = text, isProgress = true } end
+    ns.Refresh()
+end
+
+-- How much of a place a member has finished: done and total, where total is nil if they have not started there.
+-- Nil if they have not told, as without PartyMap.
+function Sync.GetProgress(member, kind, id)
+    if member.isSelf or not member.online or not member.progress then return nil end
+    local place = member.progress[kind][id]
+    return place and place.done or 0, place and place.total
+end
+
 -- The quests to show for a member, and whether they are only those in common with the local player.
 function Sync.GetQuests(member)
     if member.active then return member.active, false end
@@ -328,11 +359,13 @@ local function tick()
     if resendAt and now >= resendAt then
         resendAt, checkAt = nil, now + POLL
         shareChanges(true)
+        shareProgress(true)
         readCommon()
         heartbeatAt = now + HEARTBEAT
     elseif not checkAt or now >= checkAt then
         checkAt = now + POLL
         shareChanges(false)
+        shareProgress(false)
         readCommon()
         notePlace()
     end
@@ -394,6 +427,20 @@ local function receivePart(member, message)
     ns.Refresh()
 end
 
+local function receiveProgress(member, message)
+    local all = member.progressParts or { zones = {}, dungeons = {} }
+    for kind, places in pairs(message.places) do
+        for id, place in pairs(places) do all[kind][id] = place end
+    end
+    if message.left > 0 then
+        member.progressParts = all
+        return
+    end
+    if not member.progress then ns.Log(member.color.name .. " member: told what they have finished") end
+    member.progress, member.progressParts = all, nil
+    ns.Refresh()
+end
+
 local function onMessage(prefix, text, _, sender)
     if ns.IsSecret(prefix) or prefix ~= Protocol.PREFIX or ns.IsSecret(text) or not inParty() then return end
     local member = Sync.FindSender(sender)
@@ -415,6 +462,8 @@ local function onMessage(prefix, text, _, sender)
         return
     elseif message.type == "part" then
         receivePart(member, message)
+    elseif message.type == "progress" then
+        receiveProgress(member, message)
     elseif message.type == "heartbeat" then
         -- 0 means they have nothing to share yet, for example during a loading screen.
         if message.seq > 0 and message.seq ~= member.seq then requestQuests() end
@@ -436,6 +485,7 @@ function Sync.Start()
         "QUEST_POI_UPDATE", "PLAYER_ENTERING_WORLD" }) do
         ns.On(event, Sync.QuestsChanged)
     end
+    ns.On("QUEST_TURNED_IN", function() progressChecks = 2 end)
     ns.On("UNIT_QUEST_LOG_CHANGED", checkSoon) -- also for party members
     ns.On("QUEST_DATA_LOAD_RESULT", function() ns.Map.dirty = true end) -- a tooltip may be waiting for text
     Sync.UpdateRoster()

@@ -77,6 +77,19 @@ function Progress.Get(kind, place, open)
     return done, total
 end
 
+-- Every place where the player has finished something, for the party. Nil while the game does not say who the player is.
+function Progress.GetAll()
+    local places, known = {}, false
+    for _, kind in ipairs({ "zones", "dungeons" }) do
+        for id in pairs(data[kind]) do
+            local done, total = Progress.Get(kind, id)
+            known = known or total > 0
+            if done > 0 then places[#places + 1] = { kind = kind, id = id, done = done, total = total } end
+        end
+    end
+    return known and places or nil
+end
+
 -- All done is 100, and nothing else is. One finished quest is never 0.
 function Progress.Percent(done, total)
     local percent = math.floor(done / total * 100)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16
+
+- Fixed: **Share zone quests** could still disappear. In a party, it now stays there and says "No zone quests to share" when there is nothing to share.
+- Fixed: folding the box could make it narrower, which moved the fold button away from the mouse.
+
 ## 0.1.15
 
 - **Share zone quests** no longer disappears when everyone already has your quests there. It turns grey and says "Everyone has your zone quests".

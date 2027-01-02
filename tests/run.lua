@@ -381,7 +381,7 @@ test("on a continent or the whole world, the share buttons use the zone you are 
     a.env.SlashCmdList.PARTYMAP("report"); assert(a.env.PartyMapDB.report:find("100 can be shared", 1, true), a.env.PartyMapDB.report)
     a.here = 2; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "the other zone")
     a.map = 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (2)", "an open zone comes first")
-    a.map, a.here = 947, 947; a.ns.Refresh(); eq(zone.shown, false, "the game does not say where you are")
+    a.map, a.here = 947, 947; a.ns.Refresh(); eq(zone.text, "No zone quests to share", "the game does not say where you are"); eq(zone.shown, true); eq(zone.disabled, true)
     a.here = 1; a.ns.Refresh(); zone.scripts.OnClick(zone); wow.Run(12); eq(table.concat(a.pushed, " "), "100 103")
 end)
 
@@ -389,7 +389,7 @@ test("the box is as wide as its longest row, also when folded", function()
     local a, long = client("Alex", {}), wow.NewClient({ name = "Theforbidden" })
     local panel = a.env.PartyMapPanel
     wow.Run(2); eq(panel.w, 150, "alone")
-    wow.SetParty(a, wow.NewClient({ name = "Bo" })); wow.Run(6); eq(panel.w, 150, "never narrower")
+    wow.SetParty(a, wow.NewClient({ name = "Bo" })); wow.Run(6); local short = panel.w; eq(short, math.max(150, math.ceil(panel.zone:GetTextWidth()) + 36), "as wide as the button needs")
     wow.SetParty(a, wow.NewClient({ name = "Bo" }), long); wow.Run(25)
     local row
     for _, c in ipairs(a.frames) do if c.member and c.member.shortName == "Theforbidden" then row = c end end
@@ -399,7 +399,9 @@ test("the box is as wide as its longest row, also when folded", function()
     eq(panel.zone.w, width - 16); eq(panel.dungeon.w, width - 16)
     a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(panel.w, width, "folded"); eq(row.shown, false)
     a.env.PartyMapDB.collapsed = nil; a.ns.Refresh(); eq(row.shown, true)
-    wow.SetParty(a, wow.NewClient({ name = "Bo" })); wow.Run(6); eq(panel.w, 150, "after they left")
+    wow.SetParty(a, wow.NewClient({ name = "Bo" })); wow.Run(6); eq(panel.w, short, "after they left")
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(panel.zone.shown, false); eq(panel.w, short, "folded, with the button as the widest"); a.env.PartyMapDB.collapsed = nil
+    wow.SetParty(a); wow.Run(1); eq(panel.w, 150, "alone again")
 end)
 
 test("sharing quests ends with one short note, only for players without PartyMap", function()
@@ -808,7 +810,7 @@ test("Share zone quests leaves out what cannot be shared or everyone has", funct
     local a, b, _, zone = zoneParty()
     wow.SetParty(a, b); wow.Run(6)
     eq(zone.text, "Share zone quests (1)", "TheNos already has 100")
-    a.unshareable[103] = true; a.ns.Refresh(); eq(zone.shown, false, "nothing left to share")
+    a.unshareable[103] = true; a.ns.Refresh(); eq(zone.text, "No zone quests to share", "nothing left to share"); eq(zone.shown, true); eq(zone.disabled, true)
     a.unshareable[103] = nil; b.online = false; a:Fire("UNIT_CONNECTION"); eq(zone.shown, false, "nobody is online")
 end)
 
@@ -820,11 +822,11 @@ test("the zone button says so when everyone already has the zone's quests", func
     eq(zone.shown, true); eq(zone.text, HAS); eq(zone.disabled, true); assert(zone.w >= zone:GetTextWidth() + 15, "the text does not fit")
     zone.scripts.OnClick(zone); wow.Run(5); eq(#a.pushed, 0); eq(#a.said, 0)
     a.unshareable[100] = true; a.ns.Refresh(); eq(zone.text, HAS, "also one that cannot be shared")
-    a.map = 1426; a.ns.Refresh(); eq(zone.shown, false, "no quests in that zone"); a.map = 1
+    a.map = 1426; a.ns.Refresh(); eq(zone.text, "No zone quests to share", "no quests in that zone"); eq(zone.shown, true); eq(zone.disabled, true); a.map = 1
     a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(zone.shown, false, "folded"); a.env.PartyMapDB.collapsed = nil
     b.online = false; a:Fire("UNIT_CONNECTION", "party1", false); eq(zone.shown, false, "nobody is there"); b.online = true; a:Fire("UNIT_CONNECTION", "party1", true); wow.Run(6)
     a.unshareable = {}; table.remove(b.log, 2); b:Fire("QUEST_REMOVED", 103, false); b:Fire("QUEST_LOG_UPDATE"); wow.Run(6); eq(zone.text, "Share zone quests (1)"); eq(zone.disabled, false)
-    a.unshareable[103] = true; a.ns.Refresh(); eq(zone.shown, false, "TheNos lacks one that cannot be shared")
+    a.unshareable[103] = true; a.ns.Refresh(); eq(zone.text, "No zone quests to share", "TheNos lacks one that cannot be shared"); eq(zone.shown, true); eq(zone.disabled, true)
     a.unshareable = {}; plain.log = { Quest(100, false, { 0, 8 }), Quest(103, false, { 0, 1 }) }
     wow.SetParty(a, plain); wow.Run(6); eq(zone.text, HAS, "without PartyMap, by what the game says")
     plain.far = true; wow.Run(6); eq(zone.text, "Share zone quests (2)", "too far away to know")
@@ -859,7 +861,7 @@ test("quests listed under the zone are shared without a position on its map", fu
     -- 100 and 103 have a place in zone 1, 102 and 600 are only listed under it, 601 cannot be shared, 602 is elsewhere.
     eq(zone.text, "Share zone quests (4)")
     zone.scripts.OnClick(zone); wow.Run(21); eq(#a.pushed, 4)
-    a.map = 1414; a.ns.Refresh(); eq(zone.shown, false, "a continent is not a zone"); a.map = 1
+    a.map = 1414; a.ns.Refresh(); eq(zone.text, "No zone quests to share", "a continent is not a zone"); eq(zone.shown, true); eq(zone.disabled, true); a.map = 1
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(1)
     local report = a.env.PartyMapDB.report
     for _, line in ipairs({ "600 can be shared, listed under Westfall", "601 not shareable in the game", "602 not in this zone, listed under Duskwood" }) do
@@ -905,7 +907,7 @@ test("inside a dungeon the button shares that dungeon's quests", function()
     a.dungeon, a.map = "Deadmines", 947
     wow.SetParty(a, b, plain); wow.Run(6)
     local dungeon = a.env.PartyMapPanel.dungeon
-    eq(dungeon.shown, true); eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.shown, false, "the whole world has no quests of its own")
+    eq(dungeon.shown, true); eq(dungeon.text, "Share dungeon quests (2)"); eq(zone.text, "No zone quests to share", "the whole world has no quests of its own"); eq(zone.shown, true); eq(zone.disabled, true)
     a.map = 1; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "the zone's map"); eq(dungeon.text, "Share dungeon quests (2)"); a.map = 947
     dungeon.scripts.OnClick(dungeon); wow.Run(13)
     eq(#a.pushed, 2); eq(a.pushed[1], 500); eq(a.pushed[2], 501)
@@ -994,7 +996,7 @@ end)
 test("the map changes only the zone button, and the dungeon only the dungeon button", function()
     local a, zone, dungeon = inGnomeregan()
     a.map = 2; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)", "Duskwood"); eq(dungeon.text, "Share dungeon quests (2)")
-    a.map = 1; a.ns.Refresh(); eq(zone.shown, false, "no quests in Westfall"); eq(dungeon.text, "Share dungeon quests (2)")
+    a.map = 1; a.ns.Refresh(); eq(zone.text, "No zone quests to share", "no quests in Westfall"); eq(zone.shown, true); eq(zone.disabled, true); eq(dungeon.text, "Share dungeon quests (2)")
     a.map = 1437; a.dungeon = "Scarlet Monastery - Library"; a.ns.Refresh()
     eq(zone.text, "Share zone quests (3)"); eq(dungeon.text, "Share dungeon quests (1)")
     a.dungeon = "Wailing Caverns"; a.ns.Refresh(); eq(zone.text, "Share zone quests (3)"); eq(dungeon.shown, false)
@@ -1510,7 +1512,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.15", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.16", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

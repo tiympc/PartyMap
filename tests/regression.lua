@@ -325,7 +325,11 @@ local function checkPanel(c)
     end
     assert(not (panel.share.shown and c.env.PartyMapDB.collapsed), "Share addon on the folded box")
     eq(#rows(c), c.env.PartyMapDB.collapsed and 0 or math.max(0, #c.ns.Sync.members - 1), "names in the box")
-    if panel.zone.shown and panel.zone.text:find("^Everyone") then
+    local others = false
+    for _, m in ipairs(c.ns.Sync.members) do others = others or not m.isSelf and m.online end
+    -- While the game hides names, the box waits with the old list of players.
+    if others and not c.secret and c.ns.Sync.members[1].active and c.env.IsInGroup() and not c.env.IsInRaid() and not c.env.PartyMapDB.collapsed then assert(panel.zone.shown, "no zone button in a party") end
+    if panel.zone.shown and not panel.zone.text:find("^Shar") and not panel.zone.text:find("^Quests shared") then
         assert(panel.zone.disabled, "a button with nothing to share"); assert(panel.zone.w >= panel.zone:GetTextWidth() + 15, "its text does not fit")
     end
     for _, row in ipairs(rows(c)) do assert(row.name:GetStringWidth() + 49 <= c.env.PartyMapPanel.w, "a name does not fit in the box") end

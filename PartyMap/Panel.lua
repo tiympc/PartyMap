@@ -185,7 +185,8 @@ local function someoneIsOnline()
     return false
 end
 
--- Returns the quests that each button would share, and whether everyone already has all of the zone's.
+-- Returns the quests that each button would share, and what the zone button says when it has none. That is nil
+-- without a party, where the button is not needed.
 local function questsToShare()
     local lists, me = { zone = {}, dungeon = {} }, Sync.members[1]
     local found, lacking = false, false
@@ -198,7 +199,8 @@ local function questsToShare()
     end
     table.sort(lists.zone)
     table.sort(lists.dungeon)
-    return lists, found and not lacking and someoneIsOnline()
+    if not someoneIsOnline() then return lists end
+    return lists, found and not lacking and "Everyone has your zone quests" or "No zone quests to share"
 end
 
 -- The game's texts for an answer, such as "%s has accepted your quest.", as search patterns. The player's
@@ -390,7 +392,6 @@ local function onProgressEnter(line)
     GameTooltip:Show()
 end
 
-local EVERYONE_HAS = "Everyone has your zone quests"
 local SUFFIX = { offline = "offline", missing = "no PartyMap", far = "too far away", waiting = "waiting", incompatible = "version" }
 
 function Panel.Update()
@@ -429,13 +430,14 @@ function Panel.Update()
     local rowsShown = alone and 1 or count
     frame.progress:SetPoint("TOPLEFT", 0, -HEADER - rowsShown * ROW)
     frame.progress:SetPoint("TOPRIGHT", 0, -HEADER - rowsShown * ROW)
-    local quests, everyoneHas = questsToShare()
-    local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed, everyoneHas and EVERYONE_HAS or nil)
+    local quests, nothing = questsToShare()
+    local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed, nothing)
     local dungeon = updateShareButton(frame.dungeon, "dungeon", "Share dungeon quests (%d)", quests.dungeon, collapsed)
     -- The zone button never moves, so it cannot slide under the mouse when the dungeon button goes away.
     frame.dungeon:ClearAllPoints()
     frame.dungeon:SetPoint("BOTTOM", 0, BOTTOM + (zone and FOOTER or 0))
-    local text = zone and frame.zone:GetTextWidth()
+    -- Folded away, its text still counts, as the names do.
+    local text = (zone or nothing or quests.zone[1]) and frame.zone:GetTextWidth()
     if text and not ns.IsSecret(text) then width = math.max(width, math.ceil(text) + AROUND_LABEL) end
     frame:SetWidth(width)
     frame.zone:SetWidth(width - 16)

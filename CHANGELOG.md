@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10
+
+- Everyone in your party is now ticked from the start. Click a name to hide that player's quests. In your next party, everyone is ticked again.
+- "Shared 5 quests via PartyMap" now counts only quests that someone accepted. Quests they declined or could not take no longer count, and if nobody accepted any, the line does not appear. It comes a little later than before, because it waits for the answers.
+- The **Share addon** invitation is a little shorter.
+
 ## 0.1.9
 
 - A player without PartyMap who is not near you now has **(too far away)** behind their name. The game tells about the quests you both have only while they are nearby, so those leave the map until you are closer. Hover over the name to read why.

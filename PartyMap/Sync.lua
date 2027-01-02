@@ -15,6 +15,8 @@ local NO_REPLY = 20            -- seconds until a silent member counts as not us
 local STALE = 150              -- seconds without a heartbeat until quests are dropped
 local HELLO_INTERVAL = 10
 local FAR_AFTER = 5            -- seconds without a word from the game about a member; a loading screen is shorter
+local GONE_AFTER = 5           -- seconds out of the party until the choice to hide someone is forgotten
+local LOGIN_TIME = 30          -- seconds after logging in in which the party may not be complete yet
 
 local byKey = {}               -- roster key -> member
 local slots = {}               -- roster key -> color slot, kept for the whole party session
@@ -299,8 +301,23 @@ local function notePlace()
     end
 end
 
+-- Hiding someone lasts as long as they are in the party. In the next party, everyone is ticked again.
+local startedAt, goneSince = 0, {}
+local function forgetHidden(now)
+    if IsInRaid() or now - startedAt < LOGIN_TIME then return end
+    local here = {}
+    for _, member in ipairs(Sync.members) do here[member.name] = true end
+    for name in pairs(PartyMapDB.hidden) do
+        goneSince[name] = not here[name] and (goneSince[name] or now) or nil
+        if goneSince[name] and now - goneSince[name] >= GONE_AFTER then
+            PartyMapDB.hidden[name], goneSince[name] = nil, nil
+        end
+    end
+end
+
 local function tick()
     local now = GetTime()
+    forgetHidden(now)
     if rosterRetry and now >= rosterRetry then Sync.UpdateRoster() end
     tokens = math.min(BURST, tokens + PER_SECOND * TICK)
 
@@ -409,7 +426,7 @@ function Sync.GetStats()
 end
 
 function Sync.Start()
-    firstSeq = GetServerTime() % 90000000
+    firstSeq, startedAt = GetServerTime() % 90000000, GetTime()
     C_ChatInfo.RegisterAddonMessagePrefix(Protocol.PREFIX)
     ns.On("CHAT_MSG_ADDON", onMessage)
     for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "UNIT_CONNECTION", "UNIT_NAME_UPDATE", "PLAYER_ENTERING_WORLD" }) do

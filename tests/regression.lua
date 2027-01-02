@@ -88,7 +88,7 @@ local function rows(c)
     for _, frame in ipairs(c.frames) do if frame.member and frame.check and frame.shown then list[#list + 1] = frame end end
     return list
 end
-local function tickAll(c)
+local function tickAll(c) -- whoever was unticked
     for _, row in ipairs(rows(c)) do if not c.ns.IsShown(row.member) then row.scripts.OnClick(row, "LeftButton") end end
 end
 
@@ -96,11 +96,12 @@ local function session(change)
     local a = client("Alex", { { isHeader = true, title = "Westfall", questID = 0 }, Quest(100, false, { 3, 8 }), Quest(102, false, { 1, 5 }), Quest(103, false, { 0, 1 }) })
     a.log[4].tag = 81
     local b, plain = client("TheNos", { Quest(100, false, { 0, 8 }), Quest(101, true, { 1, 1 }) }), wow.NewClient({ name = "Plain" })
+    plain.answer, b.answer = function() return "accepted" end, function() return "declined" end
     if change then change(a, b) end
     wow.SetParty(a, b, plain); wow.Run(25); tickAll(a)
     for _, pin in ipairs(a:OpenMap()) do a:Tooltip(pin); if pin.clickable then a:Click(pin) end end
     button(a, "share"); button(a, "dungeon"); wow.Run(3)
-    a:Fire("CHAT_MSG_SYSTEM", "Plain has accepted your quest."); wow.Run(12); button(a, "zone"); wow.Run(12)
+    wow.Run(12); button(a, "zone"); wow.Run(12)
     b.log[1] = Quest(100, true, { 8, 8 }); b:Fire("QUEST_LOG_UPDATE"); wow.Run(5); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP(""); a.env.SlashCmdList.PARTYMAP("report")
     return a, b
@@ -167,7 +168,7 @@ test("nothing breaks when the game has no answer", function()
 end)
 
 test("old, damaged or foreign saved settings never break the addon", function()
-    for i, saved in ipairs({ "text", 5, true, {}, { shown = "x" }, { shown = { TheNos = "yes", [5] = true, Gone = true } }, { shown = {}, collapsed = "x", report = 5 },
+    for i, saved in ipairs({ "text", 5, true, {}, { shown = "x" }, { shown = { TheNos = "yes", [5] = true, Gone = true } }, { shown = {}, collapsed = "x", report = 5 }, { hidden = "x" }, { hidden = { [5] = true, Gone = "yes" } },
         { version = "0.4.2", players = {}, shown = { TheNos = true }, available = true } }) do
         wow.Reset()
         local a, b = client("Alex", { Quest(100, false, { 3, 8 }) }), client("TheNos", { Quest(102, false, { 1, 5 }) })
@@ -248,11 +249,12 @@ local function questsOf(c)
 end
 
 local clicked -- what the current step clicked, "share" or "quests"
+local gained = {} -- quest -> when somebody last got it
 local steps; steps = {
     accept = function(c)
         local id, quests = pick(QUESTS), questsOf(c)
         for _, q in ipairs(quests) do if q.questID == id then return end end
-        quests[#quests + 1] = newQuest(id); setLog(c, quests); c:Fire("QUEST_ACCEPTED", id); c:Fire("QUEST_LOG_UPDATE")
+        quests[#quests + 1] = newQuest(id); setLog(c, quests); gained[id] = wow.now; c:Fire("QUEST_ACCEPTED", id); c:Fire("QUEST_LOG_UPDATE")
     end,
     progress = function(c)
         local q = pick(questsOf(c)); if not q then return end
@@ -360,7 +362,12 @@ local function play(seed, length)
     local plain = wow.NewClient({ name = "Plain", log = {} })
     world.all[#world.all + 1] = plain
     for _ = 1, 4 do steps.accept(plain) end
-    for _, c in ipairs(world.all) do world.party[c] = true end
+    for _, c in ipairs(world.all) do
+        world.party[c] = true
+        c.answer = function() return pick({ "accepted", "declined", "invalid", "" }) end
+        c.delay = pick({ 0.5, 1, 2, 5, 12 })
+        c.receive = function(id) local quests = questsOf(c); quests[#quests + 1] = newQuest(id); setLog(c, quests); gained[id] = wow.now end
+    end
     wow.SetParty(table.unpack(world.all)); wow.Run(5)
 
     local function check()
@@ -369,7 +376,7 @@ local function play(seed, length)
         end
     end
     local ok, err = xpcall(function()
-        local allowed = {}
+        local allowed, since, from = {}, {}, {} -- who may still post a note; when they clicked, and their first quest since
         for _ = 1, length do
             local c, name = pick(world.addons), pick(stepNames)
             history[#history + 1] = name .. " " .. c.name
@@ -377,7 +384,11 @@ local function play(seed, length)
             for _, o in ipairs(world.addons) do before[o] = { said = #o.said, pushed = #o.pushed } end
             clicked = nil
             steps[name](c, world)
-            if clicked == "quests" then allowed[c] = true elseif name == "reload" then allowed[c] = nil end
+            if clicked == "quests" then
+                if not allowed[c] then since[c], from[c] = wow.now, before[c].pushed + 1 end
+                allowed[c] = true
+            elseif name == "reload" then allowed[c] = nil end
+            for _, o in ipairs(world.addons) do if #o.pushed > before[o].pushed then o.lastPush = wow.now end end
             wow.Run(pick({ 0.1, 0.5, 2, 6 }))
             for _, o in ipairs(world.addons) do
                 local said = #o.said - before[o].said
@@ -385,11 +396,23 @@ local function play(seed, length)
                 for i = before[o].said + 1, #o.said do -- one note for each click on a quest button, after its last quest
                     if o.said[i].text:find("^Shared [1-9]%d* quests? via PartyMap$") then
                         assert(allowed[o], o.name .. " posted a note without a click"); eq(o.said[i].after, #o.pushed, "note before the last quest")
+                        -- Never more than the quests it sent that somebody really got. The poll can be 3 seconds behind.
+                        local got, seen = 0, {}
+                        for k = from[o], #o.pushed do
+                            local id = o.pushed[k]
+                            if not seen[id] and gained[id] and gained[id] >= since[o] - 4 then got = got + 1 end
+                            seen[id] = true
+                        end
+                        local noted = tonumber(o.said[i].text:match("%d+"))
+                        assert(noted <= got, ("%s says %d quests were accepted, but it was %d"):format(o.name, noted, got))
+                        wow.notes = (wow.notes or 0) + 1
                         allowed[o], said = nil, said - 1
                     end
                 end
                 assert(said == (o == c and clicked == "share" and 1 or 0), o.name .. " posted without a click, or a click posted " .. said)
-                if o.env.PartyMapPanel.zone.text ~= "Quests shared" and not o.env.PartyMapPanel.zone.disabled then allowed[o] = nil end
+                if #o.pushed > before[o].pushed then o.lastPush = wow.now end
+                -- The note can follow up to 15 seconds after the last quest has been through, when the buttons work again.
+                if not o.env.PartyMapPanel.zone.disabled and wow.now - (o.lastPush or 0) > 25 then allowed[o] = nil end
             end
             check()
         end

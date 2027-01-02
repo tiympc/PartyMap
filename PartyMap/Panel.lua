@@ -57,7 +57,7 @@ local function createRow(index)
     return row
 end
 
-local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :D It's an addon on CurseForge."
+local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :D It's on CurseForge."
 
 local SHARE_PAUSE = 10 -- seconds the button stays locked, so that nobody can spam the invitation
 local sharePaused = false
@@ -104,9 +104,17 @@ end
 -- they still have one open. So the next one goes out when everybody has answered, or after a short wait.
 local LONGEST_WAIT, SHORTEST_WAIT = 3, 1 -- seconds between two quests
 local ZONE_LOCK = 5 -- seconds the buttons stay locked after the last quest
+local LAST_ANSWERS = 15 -- seconds after the last quest in which others can still accept one
+local ANSWER_SEEN = 4 -- seconds until an accepted quest is known for sure, once everybody has answered
 -- While sharing: kind = the button that was clicked, left = quest IDs still to go, id = the one just sent, sentAt, answers = who has answered it,
--- again = quests already put back for someone who was busy, count = how many different quests went out, step = counts up so that old timers do nothing
+-- again = quests already put back for someone who was busy, count = how many different quests went out, step = counts up so that old timers do nothing,
+-- lacking = for each quest, who did not have it, accepted = quests that one of them has now, settledAt = when everybody had answered the last one,
+-- doneAt = when the last quest was through, counted = whether the accepted quests are final, free = the buttons work again while others still answer
 local sharing
+
+local function isBusy()
+    return sharing ~= nil and not sharing.free
+end
 
 -- Someone may still need this quest. That a player without PartyMap has it is known only if the game says so.
 local function someoneLacks(questId)
@@ -193,9 +201,37 @@ end
 local NOTE_PAUSE = 60 -- seconds until the note can appear again, however often quests are shared
 local notedAt = -NOTE_PAUSE
 
+local function noteIsDue()
+    return IsInGroup() and not IsInRaid() and GetTime() - notedAt >= NOTE_PAUSE and someoneNeedsInvite()
+end
+
 local function postNote(quests)
-    if quests == 0 or not IsInGroup() or IsInRaid() or GetTime() - notedAt < NOTE_PAUSE or not someoneNeedsInvite() then return end
+    if quests == 0 or not noteIsDue() then return end
     if post(("Shared %d %s via PartyMap"):format(quests, quests == 1 and "quest" or "quests")) then notedAt = GetTime() end
+end
+
+-- Who the game or their PartyMap says does not have this quest. Someone it says nothing about may have it already.
+local function whoLacks(questId)
+    local list = {}
+    for _, member in ipairs(Sync.members) do
+        local known = member.active or member.common and member.near ~= false and not member.silentAt
+        if not member.isSelf and member.online and known and not Sync.GetQuests(member)[questId] then list[#list + 1] = member end
+    end
+    return list
+end
+
+-- The game says who accepted a quest, but not which one. So a quest counts as accepted once someone who did not
+-- have it has it. Declining it, or not being able to take it, counts for nothing.
+-- Returns how many quests were accepted, and whether everybody has everything.
+local function countAccepted()
+    local count, complete = 0, true
+    for id, members in pairs(sharing.lacking) do
+        for _, member in ipairs(members) do
+            if Sync.GetQuests(member)[id] then sharing.accepted[id] = true else complete = false end
+        end
+        if sharing.accepted[id] then count = count + 1 end
+    end
+    return count, complete
 end
 
 local shareNext
@@ -207,9 +243,32 @@ local function shareNextIn(seconds)
     end))
 end
 
+-- After the last quest: unlocks the buttons, gives the others time to accept, and posts the note.
+local function finish()
+    local now = GetTime()
+    if not sharing.doneAt then
+        sharing.left, sharing.id, sharing.doneAt = {}, nil, now
+        ns.Log(("share %s quests: done, %d sent"):format(sharing.kind, sharing.count))
+    end
+    local accepted, complete = countAccepted()
+    if not sharing.counted and (complete or not noteIsDue() or now - sharing.doneAt >= LAST_ANSWERS
+        or sharing.settledAt and now - sharing.settledAt >= ANSWER_SEEN) then
+        sharing.counted = true
+        ns.Log(("share %s quests: %d accepted"):format(sharing.kind, accepted))
+        postNote(accepted)
+    end
+    local locked = ZONE_LOCK - (now - sharing.doneAt)
+    sharing.free = locked < 0.01
+    if sharing.free and sharing.counted then
+        sharing = nil
+    else
+        shareNextIn(sharing.free and 1 or math.min(1, locked))
+    end
+end
+
 function shareNext()
     local id, index
-    if IsInGroup() and not IsInRaid() then
+    if not sharing.doneAt and IsInGroup() and not IsInRaid() then
         repeat
             id = table.remove(sharing.left, 1)
             index = id and canShare(id) and ns.Try(C_QuestLog.GetLogIndexForQuestID, id)
@@ -217,29 +276,28 @@ function shareNext()
     end
     if id then
         sharing.id, sharing.sentAt, sharing.answers = id, GetTime(), {}
-        if not sharing.again[id] then sharing.count = sharing.count + 1 end
+        sharing.settledAt = nil
+        if not sharing.again[id] then
+            sharing.count = sharing.count + 1
+            sharing.lacking[id] = whoLacks(id)
+        end
         shareNextIn(LONGEST_WAIT)
         QuestLogPushQuest(index)
-    elseif not sharing.done then
-        sharing.left, sharing.id, sharing.done = {}, nil, true
-        ns.Log(("share %s quests: done, %d sent"):format(sharing.kind, sharing.count))
-        shareNextIn(ZONE_LOCK)
-        postNote(sharing.count)
     else
-        sharing = nil
+        finish()
     end
     Panel.Update()
 end
 
 local function onAnswer(text)
-    if not sharing or not sharing.id or ns.IsSecret(text) or type(text) ~= "string" then return end
+    if not sharing or sharing.counted or ns.IsSecret(text) or type(text) ~= "string" then return end
     if not answerPatterns then
         answerPatterns, busyPattern = {}, toPattern("BUSY")
         for _, name in ipairs(ANSWERS) do answerPatterns[#answerPatterns + 1] = toPattern(name) end
     end
     if busyPattern and text:match(busyPattern) then
         local id = sharing.id
-        if not sharing.again[id] then -- once more at the end, for whoever was busy
+        if id and not sharing.again[id] then -- once more at the end, for whoever was busy
             sharing.again[id] = true
             table.insert(sharing.left, id)
         end
@@ -258,8 +316,8 @@ local function onAnswer(text)
     end
     for _ in pairs(sharing.answers) do waiting = waiting - 1 end
     if waiting <= 0 then
-        sharing.answers = {}
-        shareNextIn(math.max(0.3, SHORTEST_WAIT - (GetTime() - sharing.sentAt)))
+        sharing.answers, sharing.settledAt = {}, GetTime()
+        if sharing.id then shareNextIn(math.max(0.3, SHORTEST_WAIT - (GetTime() - sharing.sentAt))) end
     end
 end
 ns.On("CHAT_MSG_SYSTEM", onAnswer)
@@ -267,22 +325,23 @@ ns.On("UI_INFO_MESSAGE", function(_, text) onAnswer(text) end)
 
 -- kind is "zone" or "dungeon"
 function Panel.ShareQuests(kind)
-    if sharing then return end
+    if isBusy() then return end
     local list = questsToShare()[kind]
     if not list[1] then return end
     ns.Log(("share %s quests: %s"):format(kind, table.concat(list, " ")))
-    sharing = { kind = kind, left = list, again = {}, count = 0, step = 0 }
+    local before = sharing or { step = 0, lacking = {}, accepted = {} } -- still counting: one note tells about both lists
+    sharing = { kind = kind, left = list, again = {}, count = 0, step = before.step, lacking = before.lacking, accepted = before.accepted }
     shareNext()
 end
 
 -- Returns whether the button is there. The other button waits while one of them is sharing.
 local function updateShareButton(button, kind, label, quests, collapsed)
-    local running = sharing ~= nil and sharing.kind == kind
+    local running = isBusy() and sharing.kind == kind
     local shown = not collapsed and (running and IsInGroup() or #quests > 0)
     button:SetShown(shown)
-    button:SetEnabled(not sharing)
+    button:SetEnabled(not isBusy())
     if running then
-        button:SetText(sharing.done and "Quests shared" or ("Sharing (%d left)"):format(#sharing.left + 1))
+        button:SetText(sharing.doneAt and "Quests shared" or ("Sharing (%d left)"):format(#sharing.left + 1))
     else
         button:SetText(label:format(#quests))
     end

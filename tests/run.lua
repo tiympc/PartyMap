@@ -76,11 +76,11 @@ test("malformed messages are rejected", function()
     for _, data in ipairs({ "x", ";", "1", "0.", "1.3/", "1.a", "1.3/8,", "zzzzzzz.", "1.\n", "1.@", "1.@1zz", "1.@0zzzz", "1.@1zz-z" }) do eq(P.DecodeActive(data), nil, data) end
 end)
 
-test("two clients synchronize; members are off by default", function()
+test("two clients synchronize; everyone is ticked by default", function()
     local a = pair()
     local nos = a:Member("TheNos")
     eq(a.ns.Sync.GetStatus(nos), "synced"); eq(count(nos.active), 2)
-    eq(#a:OpenMap(), 0, "pins before toggling")
+    eq(a.ns.IsShown(nos), true); eq(#a:OpenMap(), 3, "without any click")
     eq(nos.color.name, "Blue"); eq(a:Member("Alex").color.name, "Yellow")
 end)
 
@@ -294,7 +294,7 @@ local function withPlain()
     wow.SetParty(a, b, plain)
     return a, b, plain
 end
-local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :D It's an addon on CurseForge."
+local INVITE = "Hey btw, I'm using PartyMap. If you install it too, we can see each other's quests right on the map :D It's on CurseForge."
 
 test("one Share button is there at once, until everyone has PartyMap", function()
     local a = client("Alex"); wow.Run(2)
@@ -370,7 +370,7 @@ test("Share zone quests offers each quest on this map, one at a time", function(
     eq(#a.pushed, 2); eq(a.pushed[2], 103, "the map that was open at the click counts"); eq(zone.text, "Sharing (1 left)")
     wow.Run(4); eq(zone.disabled, true, "still locked"); eq(zone.text, "Quests shared")
     wow.Run(5); eq(zone.disabled, false); eq(zone.text, "Share zone quests (1)", "zone 2"); wow.Run(20); eq(#a.pushed, 2)
-    eq(#a.said, 1); eq(a.said[1].text, "Shared 2 quests via PartyMap")
+    eq(#a.said, 0, "nobody accepted anything")
 end)
 
 test("on a continent or the whole world, the share buttons use the zone you are in", function()
@@ -404,34 +404,124 @@ end)
 
 test("sharing quests ends with one short note, only for players without PartyMap", function()
     local a, b, plain, zone = zoneParty()
+    plain.answer, b.answer = function() return "accepted" end, function() return "declined" end
     wow.SetParty(a, b, plain); wow.Run(25); eq(#a.said, 0)
     zone.scripts.OnClick(zone); eq(#a.pushed, 1); eq(#a.said, 0, "not before the quests")
     wow.Run(4); eq(#a.pushed, 2); eq(#a.said, 0, "not while the last quest is still open")
     wow.Run(11); eq(#a.said, 1, "one note for the whole list"); eq(a.said[1].after, 2, "after the last quest")
     eq(a.said[1].text, "Shared 2 quests via PartyMap"); eq(a.said[1].type, "PARTY"); eq(#a.pushed, 2)
-    zone.scripts.OnClick(zone); wow.Run(15); eq(#a.pushed, 4); eq(#a.said, 1, "not again within a minute")
+    plain.log = {}; wow.Run(4); zone.scripts.OnClick(zone); wow.Run(15); eq(#a.pushed, 4); eq(#a.said, 1, "not again within a minute")
     wow.Run(40); a.map = 2; a.ns.Refresh(); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.said, 2); eq(a.said[2].text, "Shared 1 quest via PartyMap")
 end)
 
-test("the note counts what really went out, and stays away after leaving the party", function()
+test("the note counts a repeated quest once, and stays away after leaving the party", function()
     local a, b, plain, zone = zoneParty()
+    local function forget() plain.log = {}; wow.Run(60) end
+    local asked = 0
+    plain.answer = function() asked = asked + 1; return asked > 1 and "accepted" or nil end -- too busy for the first one
     wow.SetParty(a, b, plain); wow.Run(6); zone.scripts.OnClick(zone)
-    a:Fire("CHAT_MSG_SYSTEM", "Plain is busy."); wow.Run(20)
+    a:Fire("CHAT_MSG_SYSTEM", "Plain is busy."); wow.Run(25)
     eq(table.concat(a.pushed, " "), "100 103 100"); eq(#a.said, 1); eq(a.said[1].after, 3); eq(a.said[1].text, "Shared 2 quests via PartyMap", "a repeated quest counts once")
-    wow.Run(60); zone.scripts.OnClick(zone); a.log = { Quest(100, false, { 3, 8 }) }; a:Fire("QUEST_LOG_UPDATE"); wow.Run(20)
+    forget(); zone.scripts.OnClick(zone); a.log = { Quest(100, false, { 3, 8 }) }; a:Fire("QUEST_LOG_UPDATE"); wow.Run(20)
     eq(#a.said, 2); eq(a.said[2].text, "Shared 1 quest via PartyMap", "the dropped quest never went out")
-    wow.Run(60); zone.scripts.OnClick(zone); eq(#a.pushed, 5); wow.SetParty(a); wow.Run(20); eq(#a.said, 2, "left the party")
-    wow.SetParty(a, b, plain); wow.Run(60); zone.scripts.OnClick(zone); eq(#a.pushed, 6); a.env.IsInRaid = function() return true end
+    forget(); zone.scripts.OnClick(zone); eq(#a.pushed, 5); wow.SetParty(a); wow.Run(20); eq(#a.said, 2, "left the party")
+    wow.SetParty(a, b, plain); forget(); zone.scripts.OnClick(zone); eq(#a.pushed, 6); a.env.IsInRaid = function() return true end
     wow.Run(20); eq(#a.said, 2, "the party became a raid")
+end)
+
+-- What the note says after one click, when Plain and TheNos answer like this. Alex shares 100 and 103.
+local function noteAfter(plainAnswer, nosAnswer, change)
+    wow.Reset()
+    local a, b, plain, zone = zoneParty()
+    b.log = {}; plain.answer, b.answer = plainAnswer, nosAnswer
+    if change then change(a, b, plain) end
+    wow.SetParty(a, b, plain); wow.Run(25); zone.scripts.OnClick(zone); wow.Run(40)
+    eq(#a.pushed, 2); eq(zone.disabled, false)
+    return a.said[1] and a.said[1].text, a, plain, zone
+end
+local function always(answer) return function() return answer end end
+local function only(id, otherwise) return function(asked) return asked == id and "accepted" or otherwise end end
+
+test("the note counts only quests that somebody accepted", function()
+    local both, one = "Shared 2 quests via PartyMap", "Shared 1 quest via PartyMap"
+    eq(noteAfter(always("accepted"), always("accepted")), both, "two players on the same quest count once")
+    eq(noteAfter(always("accepted"), always("declined")), both); eq(noteAfter(always("invalid"), always("accepted")), both)
+    for _, answer in ipairs({ "declined", "invalid" }) do
+        eq(noteAfter(always(answer), always(answer)), nil, "all " .. answer)
+        eq(noteAfter(only(100, answer), always(answer)), one); eq(noteAfter(only(103, answer), always(answer)), one)
+    end
+    eq(noteAfter(only(100, "declined"), only(103, "invalid")), both, "each took another one")
+    eq(noteAfter(nil, nil), nil, "nobody answered"); eq(noteAfter(only(103), nil), one, "left one window open")
+    -- Already on it, or too far away to get it: nothing was accepted.
+    eq(noteAfter(only(103, "declined"), always("declined"), function(_, _, plain) plain.log = { Quest(100, false, { 0, 8 }) } end), one)
+    eq(noteAfter(always("accepted"), always("declined"), function(_, _, plain) plain.far = true end), nil)
+end)
+
+test("a late answer still counts, for the right quest", function()
+    -- Plain reads the first quest for 7 seconds. By then 103 has gone out too, and they decline that one.
+    local text, a = noteAfter(only(100, "declined"), always("declined"), function(_, _, plain) plain.delay = 7 end)
+    eq(text, "Shared 1 quest via PartyMap"); eq(a.said[1].after, 2)
+    a.env.SlashCmdList.PARTYMAP("report"); local report = a.env.PartyMapDB.report
+    assert(report:find("done, 2 sent", 1, true) and report:find("share zone quests: 1 accepted", 1, true), report)
+    eq(noteAfter(always("accepted"), always("declined"), function(_, _, plain) plain.delay = 30 end), nil, "much too late")
+end)
+
+test("a quest someone already had does not count, also right after they joined", function()
+    local a, b, plain, zone = zoneParty()
+    b.log, b.answer, plain.answer = {}, always("declined"), always("declined")
+    plain.log = { Quest(100, false, { 0, 8 }) }
+    wow.SetParty(a, b); wow.Run(25); eq(zone.disabled, false)
+    wow.SetParty(a, b, plain); zone.scripts.OnClick(zone); eq(a.pushed[1], 100); wow.Run(40); eq(#a.pushed, 2); eq(#a.said, 0)
+end)
+
+test("the buttons unlock while others still answer, and one note covers both lists", function()
+    local a, b, plain, zone = zoneParty()
+    plain.answer, plain.delay = always("accepted"), 9
+    wow.SetParty(a, b, plain); wow.Run(25); zone.scripts.OnClick(zone); wow.Run(6.5); eq(zone.text, "Quests shared")
+    wow.Run(5); eq(zone.disabled, false, "5 seconds after the last quest"); eq(#a.said, 0)
+    a.map = 2; a.ns.Refresh(); eq(zone.text, "Share zone quests (1)"); zone.scripts.OnClick(zone); eq(#a.pushed, 3); eq(zone.disabled, true)
+    wow.Run(40); eq(#a.said, 1); eq(a.said[1].text, "Shared 3 quests via PartyMap"); eq(a.said[1].after, 3)
+end)
+
+test("everyone is ticked in a new party, and unticking lasts as long as the party", function()
+    local a, b = client("Alex"), client("TheNos", { Quest(100, false, { 3, 8 }) })
+    local c = client("Mira", { Quest(103, false, { 0, 8 }) })
+    local function ticked(name) return row(a, name).check.shown end
+    wow.SetParty(a, b, c); eq(ticked("TheNos"), true, "at once"); eq(ticked("Mira"), true); wow.Run(40)
+    local function click(name) local r = row(a, name); r.scripts.OnClick(r, "LeftButton") end
+    click("TheNos"); eq(ticked("TheNos"), false); eq(ticked("Mira"), true); eq(#a:OpenMap(), 1, "only Mira's quest")
+    wow.Run(60); eq(ticked("TheNos"), false, "stays off")
+    a.frames = {}; a:Load(); wow.Run(60); eq(ticked("TheNos"), false, "after a reload"); eq(ticked("Mira"), true)
+    b.online = false; a:Fire("UNIT_CONNECTION", "party1", false); wow.Run(60); eq(ticked("TheNos"), false, "offline"); b.online = true
+    wow.raid = true; a:Fire("GROUP_ROSTER_UPDATE"); wow.Run(60); wow.raid = nil; a:Fire("GROUP_ROSTER_UPDATE"); wow.Run(2); eq(ticked("TheNos"), false, "after a raid")
+    wow.SetParty(a, c); wow.Run(2); wow.SetParty(a, b, c); wow.Run(10); eq(ticked("TheNos"), false, "gone for only a moment")
+    wow.SetParty(a); wow.Run(10); wow.SetParty(a, b, c); eq(ticked("TheNos"), true, "a new party"); eq(ticked("Mira"), true)
+    click("Mira"); wow.Run(40); wow.SetParty(a, b); wow.Run(10); wow.SetParty(a, b, c); eq(ticked("Mira"), true, "left and came back")
+end)
+
+test("a slow login does not forget who was unticked, but a party that ended meanwhile does", function()
+    local a, b = client("Alex"), client("TheNos", { Quest(100, false, { 3, 8 }) })
+    a.env.PartyMapDB = { hidden = { TheNos = true } }; a.frames = {}; a:Load()
+    wow.Run(15); wow.SetParty(a, b); eq(row(a, "TheNos").check.shown, false, "the party came 15 seconds late")
+    wow.Run(60); eq(row(a, "TheNos").check.shown, false)
+    wow.SetParty(a); a.env.PartyMapDB = { hidden = { TheNos = true } }; a.frames = {}; a:Load()
+    wow.Run(45); wow.SetParty(a, b); eq(row(a, "TheNos").check.shown, true, "alone after logging in, so this is a new party")
+end)
+
+test("choices from before 0.1.10 are dropped, so everyone is ticked", function()
+    local a, b = client("Alex"), client("TheNos", { Quest(100, false, { 3, 8 }) })
+    a.env.PartyMapDB = { shown = { Someone = true } }; a.frames = {}; a:Load()
+    wow.SetParty(a, b); wow.Run(6); eq(a.ns.IsShown(a:Member("TheNos")), true); eq(a.env.PartyMapDB.shown, nil)
 end)
 
 test("no note when everyone has PartyMap or the game limits chat", function()
     local a, b, plain, zone = zoneParty()
+    plain.answer = function() return "accepted" end; b.answer = plain.answer
     wow.SetParty(a, b); wow.Run(6); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.pushed, 1); eq(#a.said, 0, "everyone has it")
     wow.SetParty(a, b, plain); wow.Run(6); a.lockdown = true
     local prints = #a.prints
     zone.scripts.OnClick(zone); wow.Run(12); eq(#a.pushed, 3, "the quests still go out"); eq(#a.said, 0); eq(#a.prints, prints)
-    a.lockdown = false; wow.Run(5); eq(#a.said, 0, "not sent afterwards"); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.said, 1, "a refused note does not count")
+    a.lockdown = false; wow.Run(5); eq(#a.said, 0, "not sent afterwards"); plain.log = {}; wow.Run(4); zone.scripts.OnClick(zone); wow.Run(12); eq(#a.said, 1, "a refused note does not count")
 end)
 
 test("Share zone quests leaves out what cannot be shared or everyone has", function()
@@ -653,7 +743,6 @@ test("the panel lists only other players and never draws the local player", func
         return n
     end
     wow.Run(5); eq(rows(), 0); eq(a.env.PartyMapPanel.alone.shown, true); eq(wow.total, 0, "messages while alone")
-    a.env.PartyMapDB.shown.Alex = true -- ticked in 0.2.0
     eq(#a:OpenMap(), 0)
     local b = client("Bo"); wow.SetParty(a, b); wow.Run(5)
     eq(rows(), 1); eq(a.env.PartyMapPanel.alone.shown, false); eq(#a:OpenMap(), 0)
@@ -1084,7 +1173,7 @@ end)
 
 test("a quest the other player already has is not shared again", function()
     local a, _, plain, zone = zoneParty()
-    plain.log = { Quest(100, false, { 0, 8 }) }
+    plain.log = { Quest(100, false, { 0, 8 }) }; plain.answer = function() return "accepted" end
     wow.SetParty(a, plain); wow.Run(6); eq(zone.text, "Share zone quests (1)")
     zone.scripts.OnClick(zone); wow.Run(12); eq(table.concat(a.pushed, " "), "103"); eq(a.said[1].text, "Shared 1 quest via PartyMap")
 end)
@@ -1122,7 +1211,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.9", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.10", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

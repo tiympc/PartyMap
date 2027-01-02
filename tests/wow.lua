@@ -147,7 +147,27 @@ function wow.NewClient(options)
     env.ERR_QUEST_PUSH_BUSY_S, env.ERR_QUEST_PUSH_SUCCESS_S = "%s is busy.", "Sharing quest with %s..."
     env.ERR_QUEST_PUSH_ONQUEST_S = "%1$s is already on that quest."
     client.said, client.pushed, client.unshareable = {}, {}, {}
-    env.QuestLogPushQuest = function(index) assert(party()); client.pushed[#client.pushed + 1] = client.log[index].questID end
+    env.ERR_QUEST_PUSH_INVALID_S = "%s is not eligible for that quest."
+    -- Each other player near this one answers a second later: client.answer(id) gives "accepted", "declined", "invalid"
+    -- or nil for someone who leaves the window open. Only accepting puts the quest in their log.
+    env.QuestLogPushQuest = function(index)
+        local id = client.log[index].questID
+        client.pushed[#client.pushed + 1] = id
+        for _, other in ipairs(assert(party())) do
+            if other ~= client and other.online and not other.far and other.answer then env.C_Timer.After(other.delay or 1, function()
+                local has
+                for _, q in ipairs(other.log) do has = has or q.questID == id end
+                local answer = has and "onquest" or other.answer(id)
+                if not answer or answer == "" or not other.online or not party() then return end
+                if answer == "accepted" then
+                    if other.receive then other.receive(id) else other.log[#other.log + 1] = wow.Quest(id, false, { 0, 8 }) end
+                    for _, c in ipairs(wow.party) do if c.ns then c:Fire("UNIT_QUEST_LOG_CHANGED", c == other and "player" or "party1") end end
+                    if other.ns then other:Fire("QUEST_ACCEPTED", id); other:Fire("QUEST_LOG_UPDATE") end
+                end
+                client:Fire("CHAT_MSG_SYSTEM", (env["ERR_QUEST_PUSH_" .. answer:upper() .. "_S"]:gsub("%%1?%$?s", other.name)))
+            end) end
+        end
+    end
     env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end }
     env.GetInstanceInfo = function() return client.dungeon or "Azeroth", client.dungeon and "party" or "none" end
     env.C_CVar = { GetCVar = function() return "1" end }

@@ -1,7 +1,7 @@
 -- PartyMap: see your party's quests on the world map.
 local ADDON, ns = ...
 
-ns.version = "0.1.9"
+ns.version = "0.1.10"
 
 -- Slot 1 is always the local player. The others stay with a member for the whole party session.
 ns.COLORS = {
@@ -68,12 +68,13 @@ function ns.Print(text)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd91aPartyMap|r: " .. text)
 end
 
+-- Everyone is ticked until the player unticks them.
 function ns.IsShown(member)
-    return PartyMapDB.shown[member.name] == true
+    return not PartyMapDB.hidden[member.name]
 end
 
 function ns.SetShown(member, shown)
-    PartyMapDB.shown[member.name] = shown and true or nil
+    PartyMapDB.hidden[member.name] = not shown or nil
     ns.Refresh()
 end
 
@@ -100,7 +101,8 @@ end)
 ns.On("ADDON_LOADED", function(name)
     if name ~= ADDON then return end
     if type(PartyMapDB) ~= "table" then PartyMapDB = {} end
-    if type(PartyMapDB.shown) ~= "table" then PartyMapDB.shown = {} end
+    if type(PartyMapDB.hidden) ~= "table" then PartyMapDB.hidden = {} end
+    PartyMapDB.shown = nil -- up to 0.1.9, where everyone was off until ticked
 end)
 
 ns.On("PLAYER_LOGIN", function()

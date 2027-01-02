@@ -2,7 +2,7 @@
 ## Title: PartyMap
 ## Notes: See your party's quests.
 ## Author: PartyMap contributors
-## Version: 0.1.9
+## Version: 0.1.10
 ## Category: Quests
 ## OptionalDeps: Questie
 ## SavedVariables: PartyMapDB

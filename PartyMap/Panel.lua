@@ -8,6 +8,7 @@ local Sync, Quests = ns.Sync, ns.Quests
 local WIDTH, ROW, HEADER, BOTTOM = 150, 18, 24, 10 -- WIDTH is the least; BOTTOM is the space under everything
 local AROUND_NAME = 52 -- what a row needs besides its text: the checkbox, the diamond and the space at both ends
 local PERCENT = 34 -- what "100%" needs beside the name
+local AROUND_LABEL = 36 -- what a button's text needs beside it, to both edges of the box
 local FOOTER = 24 -- the row of the zone or dungeon button, with a gap above it
 local frame, rows = nil, {}
 
@@ -177,18 +178,27 @@ function Panel.Explain(questId, quest, map)
     return (ok and "can be shared" or reason) .. (kind == "dungeon" and " (dungeon)" or "")
 end
 
--- Returns the quests that each button would share.
+local function someoneIsOnline()
+    for _, member in ipairs(Sync.members) do
+        if not member.isSelf and member.online then return true end
+    end
+    return false
+end
+
+-- Returns the quests that each button would share, and whether everyone already has all of the zone's.
 local function questsToShare()
     local lists, me = { zone = {}, dungeon = {} }, Sync.members[1]
+    local found, lacking = false, false
     if not me or not me.active or not IsInGroup() or IsInRaid() then return lists end
     local place = getPlace(WorldMapFrame:GetMapID())
     for id, quest in pairs(me.active) do
         local kind = kindOf(id, quest, place)
         if kind and canShare(id) then table.insert(lists[kind], id) end
+        if kind == "zone" then found, lacking = true, lacking or someoneLacks(id) end
     end
     table.sort(lists.zone)
     table.sort(lists.dungeon)
-    return lists
+    return lists, found and not lacking and someoneIsOnline()
 end
 
 -- The game's texts for an answer, such as "%s has accepted your quest.", as search patterns. The player's
@@ -343,15 +353,16 @@ function Panel.ShareQuests(kind)
 end
 
 -- Returns whether the button is there. The other button waits while one of them is sharing.
-local function updateShareButton(button, kind, label, quests, collapsed)
+-- With nothing to share, it is there only to say why, if there is a text for that.
+local function updateShareButton(button, kind, label, quests, collapsed, nothing)
     local running = isBusy() and sharing.kind == kind
-    local shown = not collapsed and (running and IsInGroup() or #quests > 0)
+    local shown = not collapsed and (running and IsInGroup() or #quests > 0 or nothing ~= nil)
     button:SetShown(shown)
-    button:SetEnabled(not isBusy())
+    button:SetEnabled(not isBusy() and #quests > 0)
     if running then
         button:SetText(sharing.doneAt and "Quests shared" or ("Sharing (%d left)"):format(#sharing.left + 1))
     else
-        button:SetText(label:format(#quests))
+        button:SetText(#quests == 0 and nothing or label:format(#quests))
     end
     return shown
 end
@@ -379,6 +390,7 @@ local function onProgressEnter(line)
     GameTooltip:Show()
 end
 
+local EVERYONE_HAS = "Everyone has your zone quests"
 local SUFFIX = { offline = "offline", missing = "no PartyMap", far = "too far away", waiting = "waiting", incompatible = "version" }
 
 function Panel.Update()
@@ -408,9 +420,6 @@ function Panel.Update()
         if place then done, total = Sync.GetProgress(member, place.kind, place.id) end
         row.percent:SetText(done and ns.Progress.Percent(done, total or 1) .. "%" or "") -- for the same place as the line below
     end
-    frame:SetWidth(width)
-    frame.zone:SetWidth(width - 16)
-    frame.dungeon:SetWidth(width - 16)
     for i = others + 1, #rows do rows[i]:Hide() end
     frame.arrow:SetText(collapsed and "+" or "-")
     local alone = not collapsed and others == 0
@@ -420,12 +429,17 @@ function Panel.Update()
     local rowsShown = alone and 1 or count
     frame.progress:SetPoint("TOPLEFT", 0, -HEADER - rowsShown * ROW)
     frame.progress:SetPoint("TOPRIGHT", 0, -HEADER - rowsShown * ROW)
-    local quests = questsToShare()
-    local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed)
+    local quests, everyoneHas = questsToShare()
+    local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed, everyoneHas and EVERYONE_HAS or nil)
     local dungeon = updateShareButton(frame.dungeon, "dungeon", "Share dungeon quests (%d)", quests.dungeon, collapsed)
     -- The zone button never moves, so it cannot slide under the mouse when the dungeon button goes away.
     frame.dungeon:ClearAllPoints()
     frame.dungeon:SetPoint("BOTTOM", 0, BOTTOM + (zone and FOOTER or 0))
+    local text = zone and frame.zone:GetTextWidth()
+    if text and not ns.IsSecret(text) then width = math.max(width, math.ceil(text) + AROUND_LABEL) end
+    frame:SetWidth(width)
+    frame.zone:SetWidth(width - 16)
+    frame.dungeon:SetWidth(width - 16)
     local buttons = (zone and 1 or 0) + (dungeon and 1 or 0)
     frame:SetHeight(HEADER + (rowsShown + (progress and 1 or 0)) * ROW + buttons * FOOTER + (collapsed and 0 or BOTTOM))
 end

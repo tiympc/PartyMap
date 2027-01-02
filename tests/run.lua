@@ -436,7 +436,7 @@ local function noteAfter(plainAnswer, nosAnswer, change)
     b.log = {}; plain.answer, b.answer = plainAnswer, nosAnswer
     if change then change(a, b, plain) end
     wow.SetParty(a, b, plain); wow.Run(25); zone.scripts.OnClick(zone); wow.Run(40)
-    eq(#a.pushed, 2); eq(zone.disabled, false)
+    eq(#a.pushed, 2); eq(zone.disabled, zone.text == "Everyone has your zone quests", "it works again if there is something left")
     return a.said[1] and a.said[1].text, a, plain, zone
 end
 local function always(answer) return function() return answer end end
@@ -810,6 +810,25 @@ test("Share zone quests leaves out what cannot be shared or everyone has", funct
     eq(zone.text, "Share zone quests (1)", "TheNos already has 100")
     a.unshareable[103] = true; a.ns.Refresh(); eq(zone.shown, false, "nothing left to share")
     a.unshareable[103] = nil; b.online = false; a:Fire("UNIT_CONNECTION"); eq(zone.shown, false, "nobody is online")
+end)
+
+test("the zone button says so when everyone already has the zone's quests", function()
+    local HAS = "Everyone has your zone quests"
+    local a, b, plain, zone = zoneParty()
+    b.log = { Quest(100, false, { 0, 8 }), Quest(103, false, { 0, 1 }) }; b:Fire("QUEST_LOG_UPDATE")
+    wow.SetParty(a, b); wow.Run(6)
+    eq(zone.shown, true); eq(zone.text, HAS); eq(zone.disabled, true); assert(zone.w >= zone:GetTextWidth() + 15, "the text does not fit")
+    zone.scripts.OnClick(zone); wow.Run(5); eq(#a.pushed, 0); eq(#a.said, 0)
+    a.unshareable[100] = true; a.ns.Refresh(); eq(zone.text, HAS, "also one that cannot be shared")
+    a.map = 1426; a.ns.Refresh(); eq(zone.shown, false, "no quests in that zone"); a.map = 1
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(zone.shown, false, "folded"); a.env.PartyMapDB.collapsed = nil
+    b.online = false; a:Fire("UNIT_CONNECTION", "party1", false); eq(zone.shown, false, "nobody is there"); b.online = true; a:Fire("UNIT_CONNECTION", "party1", true); wow.Run(6)
+    a.unshareable = {}; table.remove(b.log, 2); b:Fire("QUEST_REMOVED", 103, false); b:Fire("QUEST_LOG_UPDATE"); wow.Run(6); eq(zone.text, "Share zone quests (1)"); eq(zone.disabled, false)
+    a.unshareable[103] = true; a.ns.Refresh(); eq(zone.shown, false, "TheNos lacks one that cannot be shared")
+    a.unshareable = {}; plain.log = { Quest(100, false, { 0, 8 }), Quest(103, false, { 0, 1 }) }
+    wow.SetParty(a, plain); wow.Run(6); eq(zone.text, HAS, "without PartyMap, by what the game says")
+    plain.far = true; wow.Run(6); eq(zone.text, "Share zone quests (2)", "too far away to know")
+    wow.SetParty(a); eq(zone.shown, false, "alone")
 end)
 
 test("Share zone quests stops with the party and skips a dropped quest", function()
@@ -1491,7 +1510,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.14", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.15", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

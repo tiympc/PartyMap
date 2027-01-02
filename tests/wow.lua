@@ -58,6 +58,7 @@ function Widget:GetSize() return self.w, self.h end
 function Widget:SetHeight(h) self.h = h end
 function Widget:SetWidth(w) self.w = w end
 function Widget:GetStringWidth() return #(self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") * 6.1 end
+Widget.GetTextWidth = Widget.GetStringWidth
 function Widget:SetScale(s) self.scale = s end
 function Widget:SetAlpha(a) self.alpha = a end
 function Widget:SetFrameLevel(l) self.level = l end

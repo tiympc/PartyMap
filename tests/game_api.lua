@@ -59,6 +59,7 @@ functions = {
 },
 widgets = {
     Button = {
+        ["GetTextWidth"] = { args = "", returns = "any" },
         ["SetDisabledFontObject"] = { args = "any", returns = "" },
         ["SetEnabled"] = { args = "boolean?", returns = "", restricted = true },
         ["SetHighlightFontObject"] = { args = "any", returns = "" },

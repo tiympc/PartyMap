@@ -325,6 +325,9 @@ local function checkPanel(c)
     end
     assert(not (panel.share.shown and c.env.PartyMapDB.collapsed), "Share addon on the folded box")
     eq(#rows(c), c.env.PartyMapDB.collapsed and 0 or math.max(0, #c.ns.Sync.members - 1), "names in the box")
+    if panel.zone.shown and panel.zone.text:find("^Everyone") then
+        assert(panel.zone.disabled, "a button with nothing to share"); assert(panel.zone.w >= panel.zone:GetTextWidth() + 15, "its text does not fit")
+    end
     for _, row in ipairs(rows(c)) do assert(row.name:GetStringWidth() + 49 <= c.env.PartyMapPanel.w, "a name does not fit in the box") end
     -- Being in a dungeon never takes a quest away from the zone button, except for that dungeon's own.
     local me, inside = c.ns.Sync.members[1], c.dungeon

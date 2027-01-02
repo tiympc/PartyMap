@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15
+
+- **Share zone quests** no longer disappears when everyone already has your quests there. It turns grey and says "Everyone has your zone quests".
+
 ## 0.1.14
 
 - New: point at a party member's quest that you don't have, and PartyMap tells you what you still need, such as "Needs level 18" or "First do: A Dark Threat Looms".

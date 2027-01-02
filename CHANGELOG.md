@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.14
+
+- New: point at a party member's quest that you don't have, and PartyMap tells you what you still need, such as "Needs level 18" or "First do: A Dark Threat Looms".
+- New: a gold ! on the map shows where to pick up the next quest you need to catch up with them. If that quest takes a higher level, or you already have it, there is no !.
+- Fixed: about 100 quests were missing from the zone and dungeon percentages.
+
 ## 0.1.13
 
 - New: each party member with PartyMap 0.1.13 or newer has a percentage next to their name: how much of the same zone or dungeon they have finished.

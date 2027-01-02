@@ -671,6 +671,129 @@ test("the quest list is sound", function()
     for _, list in ipairs({ data.either, data.locked }) do for _, ids in ipairs(list) do for id in ids:gmatch("%S+") do assert(seen[tonumber(id)], id) end end end
 end)
 
+-- Alex (level 10) has quest 102, TheNos has 100 and 101. 100 comes after 301, which comes after 300.
+local CHAIN = "100:18::301:1 4000 4000\n300:5:::1 2000 2000\n301:5::300:1 3000 3000\n"
+local function needsPair(text, change)
+    wow.Reset()
+    local a = wow.NewClient({ name = "Alex", log = { Quest(102, false, { 1, 5 }) } })
+    local b = wow.NewClient({ name = "TheNos", log = { Quest(100, false, { 3, 8 }), Quest(101, true, { 1, 1 }) } })
+    a.completed = {}
+    if change then change(a, b) end
+    a:Load(); b:Load(); a.ns.QuestData.needs = text or CHAIN; wow.SetParty(a, b); wow.Run(6)
+    return a, b
+end
+local function nextPins(a)
+    local list = {}
+    for _, pin in ipairs(a:OpenMap()) do if pin.entries[1].kind == "next" then list[#list + 1] = pin end end
+    return list
+end
+local function lines(a, id) return table.concat(a.ns.Needs.Describe(id), "; ") end
+local function recheck(a) a:Fire("QUEST_LOG_UPDATE"); wow.Run(3); a.ns.Refresh() end
+
+test("a party member's quest says what the player still needs for it", function()
+    local a = needsPair()
+    local tip
+    for _, pin in ipairs(a:OpenMap()) do if pin.entries[1].questId == 100 then tip = a:Tooltip(pin) end end
+    assert(tip:find("You | Needs level 18\n  | First do: " .. a.ns.Quests.GetName(300) .. ", then 1 more", 1, true), tip)
+    eq(lines(a, 101), "", "nothing known"); eq(lines(a, 102), "", "the player has it")
+    a.completed[300] = true; recheck(a); eq(lines(a, 100), "Needs level 18; First do: " .. a.ns.Quests.GetName(301))
+    a.completed[301] = true; a.level = 18; recheck(a); eq(lines(a, 100), "", "ready for it, so nothing is claimed")
+    a.completed[300] = nil; recheck(a); eq(lines(a, 100), "", "the last one is what counts")
+end)
+
+test("the next quest gets one marker where it starts", function()
+    local a, b = needsPair(CHAIN .. "101:5::301:1 1 1\n")
+    local pins = nextPins(a); eq(#pins, 1); eq(pins[1].entries[1].questId, 300); eq(pins[1].icon.shown, true)
+    local x, y = a:At(pins[1]); assert(math.abs(x - 0.2 * 1002) < 1 and math.abs(y - 0.2 * 668) < 1, x .. " " .. y)
+    local tip = a:Tooltip(pins[1]); assert(tip:find("Do this first, for:\nWolves | TheNos\nDelivery | TheNos", 1, true), tip)
+    eq(#nextPins(b), 0, "TheNos can do quest 102")
+    a.completed[300] = true; recheck(a); pins = nextPins(a); eq(#pins, 1); eq(pins[1].entries[1].questId, 301, "on to the next")
+    a.map = 2; eq(#nextPins(a), 0, "another zone"); a.map = 1414; eq(#nextPins(a), 1, "its continent"); a.map = 1
+    a.ns.SetShown(a:Member("TheNos"), false); a.ns.Refresh(); eq(#nextPins(a), 0, "unticked")
+end)
+
+test("the next quest's marker also shows where there is nothing else", function()
+    local a = needsPair("100:5::300:\n300:5:::2 2000 2000\n"); a.map = 2
+    local pins = a:OpenMap(); eq(#pins, 1); eq(pins[1].entries[1].kind, "next")
+end)
+
+test("no marker for a next quest the player has or is too low for", function()
+    local a = needsPair(); a.log[2] = Quest(300, false, { 0, 1 }); recheck(a)
+    eq(#nextPins(a), 0); eq(lines(a, 100), "Needs level 18; First finish: " .. a.ns.Quests.GetName(300) .. ", then 1 more")
+    a = needsPair("100:18::301:1 4000 4000\n301:15:::1 3000 3000\n")
+    eq(#nextPins(a), 0); eq(lines(a, 100), "Needs level 18; First do: " .. a.ns.Quests.GetName(301) .. " (level 15)")
+    a.level = 15; a:Fire("PLAYER_LEVEL_UP", 15, 0, 0, 0, 0, 0, 0, 0, 0, 0); wow.Run(3); eq(#nextPins(a), 1, "after the level")
+end)
+
+test("with several quests missing, the one to pick up now comes first", function()
+    local a = needsPair("100:5::300,301,302:1 1 1\n300:15:::1 2000 2000\n301:5:::1 3000 3000\n302:5:::1 4000 4000\n", function(a) a.log[2] = Quest(302, false, { 0, 1 }) end)
+    eq(lines(a, 100), "First do: " .. a.ns.Quests.GetName(301) .. ", then 2 more")
+    a.completed[301] = true; recheck(a); eq(lines(a, 100), "First finish: " .. a.ns.Quests.GetName(302) .. ", then 1 more")
+end)
+
+test("one of several quests is enough, and those for other characters do not count", function()
+    local a = needsPair("100:5::300|301:1 1 1\n300:5:1//::1 2000 2000\n301:5:2//::1 3000 3000\n")
+    eq(lines(a, 100), "First do: " .. a.ns.Quests.GetName(301)); a.completed[300] = true; recheck(a); eq(lines(a, 100), "")
+    a = needsPair("100:5::300,301:1 1 1\n300:5:1//::1 2000 2000\n301:5:2//::1 3000 3000\n")
+    a.completed[301] = true; recheck(a); eq(lines(a, 100), "", "300 is for the Horde")
+end)
+
+test("a quest for other characters says so and leads nowhere", function()
+    for who, text in pairs({ ["1//"] = "Not for your faction", ["/3/"] = "Not for your race", ["//2"] = "Not for your class" }) do
+        local a = needsPair("100:18:" .. who .. ":300:1 1 1\n300:5:::1 2000 2000\n"); eq(lines(a, 100), text); eq(#nextPins(a), 0)
+    end
+end)
+
+test("no reason once it is done, ruled out or unknown, and none while the game hides who the player is", function()
+    local a = needsPair(); a.completed[100] = true; recheck(a); eq(lines(a, 100), "")
+    local one, other = needsPair().ns.QuestData.either[1]:match("^(%d+) (%d+)"); one = tonumber(one)
+    a = needsPair(one .. ":18:::\n"); eq(lines(a, one), "Needs level 18"); a.completed[tonumber(other)] = true; recheck(a); eq(lines(a, one), "", "only one of the two can be done")
+    a = needsPair(nil, function(a) a.secret = true end); eq(lines(a, 100), ""); eq(#nextPins(a), 0)
+    a = needsPair("7:1::::\n"); eq(lines(a, 100), ""); eq(#nextPins(a), 0)
+    a = needsPair("100:5::300:\n300:5:::\n"); assert(lines(a, 100):find("^First do: ")); eq(#nextPins(a), 0, "no known start")
+end)
+
+test("a hand-in moves the marker on, though the game counts it late", function()
+    local a = needsPair(); eq(nextPins(a)[1].entries[1].questId, 300)
+    a:Fire("QUEST_TURNED_IN", 300); wow.Run(1); a.completed[300] = true; wow.Run(3); eq(nextPins(a)[1].entries[1].questId, 301)
+end)
+
+test("the next quest's marker leaves the game's own ! visible", function()
+    local a = needsPair(); a.offerPins = { a:Marker(0.2, 0.2, 24, {}) }; a.ns.Refresh()
+    local x, y = a:At(nextPins(a)[1]); assert(math.sqrt((x - 0.2 * 1002) ^ 2 + (y - 0.2 * 668) ^ 2) > 12, "it covers the game's marker")
+end)
+
+test("nothing is said about a member without PartyMap", function()
+    local a = needsPair(nil, function(_, b) b.Load = function() end end); wow.Run(10)
+    eq(#nextPins(a), 0); for _, pin in ipairs(a:OpenMap()) do assert(not a:Tooltip(pin):find("First do")) end
+end)
+
+test("the report explains what the player cannot take yet", function()
+    local a = needsPair(); a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3); local report = a.env.PartyMapDB.report
+    assert(report:find("Blue member, quest 100: level 18, next 300, 2 missing", 1, true), report)
+end)
+
+test("the real quest chains make sense", function()
+    local a = looker(function(a) a.level = 20 end); local N, data = a.ns.Needs, a.ns.QuestData.needs
+    local need = N.Get(278); eq(need.level, nil); eq(need.next, 250); eq(need.count, 4)
+    for _, id in ipairs({ 250, 199, 161, 274 }) do a.completed[id] = true end
+    wow.Run(11); eq(N.Get(278), nil, "Stormpike's chain is done")
+    eq(a.ns.Needs.Describe(2841)[1], "Not for your faction")
+    local after, n = {}, 0
+    for line in data:gmatch("[^\n]+") do
+        local id, needs, map, x, y = line:match("^(%d+):%d*:[%d /]*:([%d|,]*):(%d*) ?(%d*) ?(%d*)$"); assert(id, line)
+        assert(not after[id], id .. " twice"); after[id] = needs; n = n + 1
+        if map ~= "" then assert(tonumber(x) <= 10000 and tonumber(y) <= 10000, line) end
+    end
+    assert(n > 4000, n)
+    local state = {}
+    local function walk(id)
+        assert(state[id] ~= "open", id .. " needs itself"); if state[id] or not after[id] then return end
+        state[id] = "open"; for other in after[id]:gmatch("%d+") do walk(other) end; state[id] = "done"
+    end
+    for id in pairs(after) do walk(id) end
+end)
+
 test("no note when everyone has PartyMap or the game limits chat", function()
     local a, b, plain, zone = zoneParty()
     plain.answer = function() return "accepted" end; b.answer = plain.answer
@@ -1368,7 +1491,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.13", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.14", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

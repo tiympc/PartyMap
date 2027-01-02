@@ -20,17 +20,26 @@ local function has(text, value)
     return text == "" or value ~= nil and (" " .. text .. " "):find(" " .. value .. " ", 1, true) ~= nil
 end
 
+-- Whether this character can do quests for "side/races/classes". If not, also why: "faction", "race" or "class".
+-- Nil while the game does not say who the player is.
+function Progress.Fits(who)
+    local faction = plain(ns.Try(UnitFactionGroup, "player"))
+    local race, class = plain(select(3, ns.Try(UnitRace, "player"))), plain(select(3, ns.Try(UnitClass, "player")))
+    if not faction or not race or not class then return nil end
+    local sides, races, classes = who:match("^(.-)/(.-)/(.-)$")
+    if not has(sides, faction == "Horde" and 1 or faction == "Alliance" and 2 or nil) then return false, "faction" end
+    if not has(races, race) then return false, "race" end
+    if not has(classes, class) then return false, "class" end
+    return true
+end
+
 local function getList(kind, place)
     local list = lists[kind][place]
     if list then return list end
-    local faction = plain(ns.Try(UnitFactionGroup, "player"))
-    local race, class = plain(select(3, ns.Try(UnitRace, "player"))), plain(select(3, ns.Try(UnitClass, "player")))
-    if not faction or not race or not class then return {} end
-    local side = faction == "Horde" and 1 or faction == "Alliance" and 2 or nil
+    if Progress.Fits("//") == nil then return {} end
     list = {}
     for who, ids in pairs(data[kind][place] or {}) do
-        local sides, races, classes = who:match("^(.-)/(.-)/(.-)$")
-        if has(sides, side) and has(races, race) and has(classes, class) then
+        if Progress.Fits(who) then
             for _, id in ipairs(numbers(ids)) do list[#list + 1] = id end
         end
     end
@@ -52,6 +61,17 @@ end
 
 local function isDone(id)
     return plain(ns.Try(C_QuestLog.IsQuestFlaggedCompleted, id)) == true
+end
+
+Progress.IsDone = isDone
+
+-- True if the player finished another quest that rules this one out.
+function Progress.IsGone(id)
+    if not either then prepare() end
+    for _, other in ipairs(either[id] or {}) do
+        if other ~= id and isDone(other) then return true end
+    end
+    return lockedBy[id] ~= nil and isDone(lockedBy[id])
 end
 
 -- kind is "zones" or "dungeons". Returns how many quests are finished and how many there are.

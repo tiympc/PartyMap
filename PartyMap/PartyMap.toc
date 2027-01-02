@@ -2,7 +2,7 @@
 ## Title: PartyMap
 ## Notes: See your party's quests.
 ## Author: PartyMap contributors
-## Version: 0.1.13
+## Version: 0.1.14
 ## Category: Quests
 ## OptionalDeps: Questie
 ## SavedVariables: PartyMapDB
@@ -13,6 +13,7 @@ Protocol.lua
 Quests.lua
 QuestData.lua
 Progress.lua
+Needs.lua
 Sync.lua
 Map.lua
 Panel.lua

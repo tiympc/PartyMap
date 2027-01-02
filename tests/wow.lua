@@ -172,6 +172,7 @@ function wow.NewClient(options)
     env.GetInstanceInfo = function() return client.dungeon or "Azeroth", client.dungeon and "party" or "none", 1, "", 5, 0, false, client.dungeonMap or 0, 5 end
     -- A human warrior, unless the test says otherwise.
     env.UnitFactionGroup = function() return client.faction or "Alliance", client.faction or "Alliance" end
+    env.UnitLevel = function() return client.level end
     env.UnitRace = function() if client.secret then return SECRET, SECRET, SECRET end return "Human", "Human", client.race or 1 end
     env.UnitClass = function() if client.secret then return SECRET, SECRET, SECRET end return "Warrior", "WARRIOR", client.class or 1 end
     env.C_CVar = { GetCVar = function() return "1" end }
@@ -217,9 +218,9 @@ function wow.NewClient(options)
         return m
     end
     env.WorldMapFrame.EnumeratePinsByTemplate = function(_, template)
-        assert(template == "QuestPinTemplate")
-        local i = 0
-        return function() i = i + 1; return client.gamePins[i] end
+        assert(template == "QuestPinTemplate" or template == "QuestOfferPinTemplate")
+        local i, list = 0, template == "QuestPinTemplate" and client.gamePins or client.offerPins or {}
+        return function() i = i + 1; return list[i] end
     end
     env.WorldMapFrame.GetCanvas = function() return canvas end
     env.WorldMapFrame.GetCanvasContainer = function() return canvas end

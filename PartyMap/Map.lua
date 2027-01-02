@@ -8,7 +8,7 @@ local _, ns = ...
 local Map = { dirty = true }
 ns.Map = Map
 
-local Quests, Sync = ns.Quests, ns.Sync
+local Quests, Sync, Needs = ns.Quests, ns.Sync, ns.Needs
 
 local MAX_PINS = 500
 local MERGE_DISTANCE = 12       -- screen pixels within which markers become one
@@ -30,6 +30,8 @@ local DIAMOND = "Interface\\AddOns\\PartyMap\\Diamond.tga"
 local KINDS = {
     complete =  { order = 1, size = 18, radius = 12, icon = "Interface\\GossipFrame\\ActiveQuestIcon",    text = "Ready to turn in" },
     objective = { order = 2, size = 13, radius = 7, text = "In progress" },
+    -- Where the player picks up the next quest on the way to one of a party member's.
+    next =      { order = 3, size = 18, radius = 12, icon = "Interface\\GossipFrame\\AvailableQuestIcon", color = { 1, 0.82, 0 } },
 }
 
 local layer
@@ -51,8 +53,34 @@ local function progressText(objective)
     return "not done"
 end
 
+local function addClickHint(pin, several)
+    if pin.clickable then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(several and "Click for details, again for the next quest" or "Click for details", 0.6, 0.6, 0.6)
+    end
+end
+
+local function showNextTooltip(pin)
+    for i, entry in ipairs(pin.entries) do
+        if i > 1 then GameTooltip:AddLine(" ") end
+        GameTooltip:AddLine(Quests.GetName(entry.questId), Quests.GetColor(entry.questId))
+        GameTooltip:AddLine("Do this first, for:", 0.6, 0.6, 0.6)
+        for j, target in ipairs(entry.targets) do
+            if j > MAX_TOOLTIP_QUESTS then
+                GameTooltip:AddLine(("and %d more"):format(#entry.targets - MAX_TOOLTIP_QUESTS), 0.6, 0.6, 0.6)
+                break
+            end
+            local color = target.member.color
+            GameTooltip:AddDoubleLine(Quests.GetName(target.questId), target.member.name, 1, 1, 1, color[1], color[2], color[3])
+        end
+    end
+    addClickHint(pin, #pin.entries > 1)
+    GameTooltip:Show()
+end
+
 local function showTooltip(pin)
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    if pin.entries[1].kind == "next" then return showNextTooltip(pin) end
     local quests, byId = {}, {}
     for _, entry in ipairs(pin.entries) do
         local quest = byId[entry.questId]
@@ -89,11 +117,11 @@ local function showTooltip(pin)
                     progressText(objective), shade, shade, shade, shade, shade, shade)
             end
         end
+        for index, text in ipairs(not mine and me.color and Needs.Describe(quest.id) or {}) do
+            GameTooltip:AddDoubleLine(index == 1 and "You" or " ", text, me.color[1], me.color[2], me.color[3], 1, 0.5, 0.4)
+        end
     end
-    if pin.clickable then
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(#quests > 1 and "Click for details, again for the next quest" or "Click for details", 0.6, 0.6, 0.6)
-    end
+    addClickHint(pin, #quests > 1)
     GameTooltip:Show()
 end
 
@@ -222,7 +250,7 @@ local function showPin(cluster, scale, isBadge)
         pins[usedPins] = pin
     end
     local first = cluster.entries[1]
-    local kind, color = KINDS[first.kind], first.member.color
+    local kind, color = KINDS[first.kind], KINDS[first.kind].color or first.member.color
     local isObjective = first.kind == "objective"
     if pin.entries ~= cluster.entries then pin.lastQuest = pin.key == cluster.key and pin.lastQuest or nil end
     pin.entries, pin.key, pin.isBadge = cluster.entries, cluster.key, isBadge
@@ -317,6 +345,39 @@ local function collect(mapId, width, height)
     return entries
 end
 
+-- Where to pick up the next quest on the way to those of the party members' quests that the player cannot take yet.
+-- One marker per quest, however many it leads to.
+local function collectNext(mapId, width, height)
+    local me, entries, byQuest = Sync.members[1], {}, {}
+    for _, member in ipairs(me and me.active and Sync.members or {}) do
+        local quests, isCommon = Sync.GetQuests(member)
+        if not member.isSelf and member.online and ns.IsShown(member) and not isCommon then
+            for id in pairs(quests) do
+                local need = not me.active[id] and Needs.Get(id)
+                if need and need.start then
+                    local entry = byQuest[need.next]
+                    local x, y
+                    if not entry then x, y = project(need.start, mapId) end
+                    if x then
+                        entry = { x = x * width, y = y * height, member = me, kind = "next", questId = need.next, quest = {}, targets = {} }
+                        byQuest[need.next] = entry
+                        entries[#entries + 1] = entry
+                    end
+                    if entry then table.insert(entry.targets, { member = member, questId = id }) end
+                end
+            end
+        end
+    end
+    table.sort(entries, function(a, b) return a.questId < b.questId end)
+    for _, entry in ipairs(entries) do
+        table.sort(entry.targets, function(a, b)
+            if a.member.slot ~= b.member.slot then return a.member.slot < b.member.slot end
+            return a.questId < b.questId
+        end)
+    end
+    return entries
+end
+
 -- Joins entries that would overlap. The most important one decides the marker's icon.
 local function cluster(entries)
     local clusters, grid = {}, {}
@@ -396,6 +457,9 @@ local function findAnchors()
                 local quest = id and active[id]
                 add(pin, quest and id, quest and (quest.ready and "complete" or "objective") or nil)
             end
+        end
+        for pin in WorldMapFrame:EnumeratePinsByTemplate("QuestOfferPinTemplate") do -- the game's own !
+            if pin:IsVisible() then add(pin) end
         end
     end
     return anchors, #anchors .. ":" .. checksum
@@ -541,7 +605,8 @@ function Map.Draw()
     stats.shared, stats.moved, stats.existing = 0, 0, 0
     local width, height = (lastWidth or 0) * (lastScale or 1), (lastHeight or 0) * (lastScale or 1)
     local entries = lastMap and collect(lastMap, width, height) or {}
-    hasEntries = entries[1] ~= nil
+    local following = lastMap and collectNext(lastMap, width, height) or {}
+    hasEntries = entries[1] ~= nil or following[1] ~= nil
     if hasEntries then
         local anchors, separate, shared
         anchors, lastChecksum = getAnchors()
@@ -553,7 +618,9 @@ function Map.Draw()
             showPin(item, lastScale, true)
             stats.shared = stats.shared + 1
         end
-        for _, item in ipairs(cluster(separate)) do
+        local markers = cluster(separate)
+        for _, item in ipairs(cluster(following)) do markers[#markers + 1] = item end -- last, so they give way
+        for _, item in ipairs(markers) do
             local radius = KINDS[item.entries[1].kind].radius
             local x, y = space.Find(item.x, item.y, radius)
             if x ~= item.x or y ~= item.y then stats.moved = stats.moved + 1 end

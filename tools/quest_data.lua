@@ -1,4 +1,4 @@
--- Writes PartyMap/QuestData.lua: which quests each zone and dungeon has, and who can do them.
+-- Writes PartyMap/QuestData.lua: which quests each zone and dungeon has, who can do them, and what comes before them.
 -- Usage: texlua tools/quest_data.lua <AllTheThings checkout> <its commit>
 -- AllTheThings (MIT license) keeps its data for WoW Forever in db/Camelot. Its files are code that builds tables,
 -- so they run here with nothing but functions that build tables.
@@ -71,23 +71,34 @@ local function both(a, b)
     for value in pairs(a) do if b[value] then result[value] = true end end
     return result
 end
--- Who can do a quest: also limited by the quests before it.
+local function either(a, b) -- nil is no limit
+    if not a or not b then return nil end
+    local result = {}
+    for _, list in ipairs({ a, b }) do for value in pairs(list) do result[value] = true end end
+    return result
+end
+local function sources(quest)
+    return quest.fields.sourceQuests or { quest.fields.sourceQuest }
+end
+-- Who can do a quest: also limited by the quests before it. Of several, some can be for other characters only, such as
+-- one for each side.
 local function limits(quest)
     if quest.limits then return quest.limits end
     local own = quest.own
     local result = { out = isOut(quest) and true or false, side = set({ own.r }), races = set(own.races), classes = set(own.c) }
     quest.limits = result
-    local before = quest.fields.sourceQuests or { quest.fields.sourceQuest }
-    if not quest.fields.sourceQuestNumRequired and not quest.fields.sqreq then
-        for _, id in ipairs(before) do
-            local source = quests[id]
-            if source and not source.fields.isBreadcrumb then
-                local other = limits(source)
-                result.out = result.out or other.out
-                for _, key in ipairs({ "side", "races", "classes" }) do result[key] = both(result[key], other[key]) end
-            end
+    local all
+    for _, id in ipairs(sources(quest)) do
+        local source = quests[id]
+        if source and not source.fields.isBreadcrumb then
+            local other = limits(source)
+            if not quest.fields.sqreq then result.out = result.out or other.out end
+            all = all and { side = either(all.side, other.side), races = either(all.races, other.races), classes = either(all.classes, other.classes) }
+                or { side = other.side, races = other.races, classes = other.classes }
         end
     end
+    for key, values in pairs(all or {}) do result[key] = both(result[key], values) end
+    if result.side and result.side[1] and result.side[2] then result.side = nil end -- both sides is no limit
     for _, key in ipairs({ "side", "races", "classes" }) do
         if result[key] and not next(result[key]) then result.out = true end -- nobody can do it
     end
@@ -137,11 +148,11 @@ for _, pair in ipairs(locked) do
     if not mutual then single[#single + 1] = pair[1] .. " " .. pair[2] elseif a ~= b then leader[math.max(a, b)] = math.min(a, b) end
 end
 locked = single
-local either = {}
+local onlyOne = {}
 for id in pairs(leader) do
     local first = find(id)
-    either[first] = either[first] or { [first] = true }
-    either[first][id] = true
+    onlyOne[first] = onlyOne[first] or { [first] = true }
+    onlyOne[first][id] = true
 end
 
 local function sorted(t)
@@ -171,13 +182,54 @@ for _, kind in ipairs({ "zones", "dungeons" }) do
 end
 add("    -- Of these, a player can do only one.")
 add("    either = {")
-for _, id in sorted(either) do add(('        "%s",'):format(text(either[id]))) end
+for _, id in sorted(onlyOne) do add(('        "%s",'):format(text(onlyOne[id]))) end
 add("    },")
 add("    -- The first is gone once the second is done.")
 add("    locked = {")
 table.sort(locked)
 for _, pair in ipairs(locked) do add(('        "%s",'):format(pair)) end
 add("    },")
+-- What a player needs before a quest. Quests that only send a player to the next one are never needed.
+local function comesAfter(id, first, seen)
+    if id == first then return true end
+    if seen[id] or not quests[id] then return false end
+    seen[id] = true
+    for _, source in ipairs(sources(quests[id])) do if comesAfter(source, first, seen) then return true end end
+    return false
+end
+local function needs(quest)
+    local groups, seen = {}, {}
+    for _, id in ipairs(sources(quest)) do
+        if not (quests[id] and quests[id].fields.isBreadcrumb) and not seen[id] then
+            local group = quest.fields.sqreq and groups[1] or {}
+            if #group == 0 then groups[#groups + 1] = group end
+            local function put(other) if not seen[other] then seen[other] = true; group[#group + 1] = other end end
+            put(id)
+            for _, other in ipairs(quests[id] and quests[id].fields.altQuests or {}) do
+                if not comesAfter(other, quest.id, {}) then put(other) end -- it would need itself
+            end
+        end
+    end
+    for i, group in ipairs(groups) do groups[i] = table.concat(group, "|") end
+    return table.concat(groups, ",")
+end
+local function start(quest)
+    local at = quest.fields.coords
+    if type(at) == "table" then at = at[1] end
+    if type(at) ~= "number" then return "" end
+    return ("%d %d %d"):format(at // 10 ^ 10, at // 10 ^ 5 % 10 ^ 5, at % 10 ^ 5) -- map, x and y in hundredths of a percent
+end
+add("    -- quest:level:who:quests needed before it:where it starts. \",\" is and, \"|\" is or. Who is as above.")
+add("    needs = [[")
+table.sort(order, function(a, b) return a.id < b.id end)
+for _, quest in ipairs(order) do
+    local who = limits(quest)
+    if not who.out then
+        local key = ("%s/%s/%s"):format(text(who.side), text(who.races), text(who.classes))
+        add(("%d:%s:%s:%s:%s"):format(quest.id, type(quest.fields.lvl) == "number" and quest.fields.lvl or "", key == "//" and "" or key, needs(quest), start(quest)))
+    end
+end
+add("]],")
 add("}")
 local file = assert(io.open(here .. "/../PartyMap/QuestData.lua", "w"))
 file:write(table.concat(out, "\n"), "\n")

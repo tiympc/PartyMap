@@ -103,6 +103,18 @@ local function build(map)
             add(("%s %d: %d of %d done, still open: %s"):format(place.kind, place.id, place.done, place.total, table.concat(open, " ")))
         end
     end)
+    section("cannot take yet", function()
+        local me = ns.Sync.members[1]
+        for _, member in ipairs(me and me.active and ns.Sync.members or {}) do
+            for id in pairs(not member.isSelf and ns.Sync.GetQuests(member) or {}) do
+                local need = not me.active[id] and ns.Needs.Get(id)
+                if need then
+                    add(("%s member, quest %d: %s"):format(member.color.name, id, need.never and "not for your " .. need.never
+                        or ("level %s, next %s%s, %d missing"):format(text(need.level), text(need.next), need.isActive and " (in your log)" or "", need.count)))
+                end
+            end
+        end
+    end)
     -- Nearby: whether the game lists them under the player's quests, and whether it shows the character itself.
     section("party", function()
         for _, member in ipairs(ns.Sync.members) do

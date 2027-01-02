@@ -302,13 +302,13 @@ local function notePlace()
 end
 
 -- Hiding someone lasts as long as they are in the party. In the next party, everyone is ticked again.
-local startedAt, goneSince = 0, {}
+local startedAt, goneSince, seen = 0, {}, {} -- seen = who has been in the party since logging in
 local function forgetHidden(now)
-    if IsInRaid() or now - startedAt < LOGIN_TIME then return end
-    local here = {}
-    for _, member in ipairs(Sync.members) do here[member.name] = true end
+    if IsInRaid() then return end
+    local here, loggingIn = {}, now - startedAt < LOGIN_TIME
+    for _, member in ipairs(Sync.members) do here[member.name], seen[member.name] = true, true end
     for name in pairs(PartyMapDB.hidden) do
-        goneSince[name] = not here[name] and (goneSince[name] or now) or nil
+        goneSince[name] = not here[name] and (seen[name] or not loggingIn) and (goneSince[name] or now) or nil
         if goneSince[name] and now - goneSince[name] >= GONE_AFTER then
             PartyMapDB.hidden[name], goneSince[name] = nil, nil
         end

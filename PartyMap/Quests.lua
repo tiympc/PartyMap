@@ -12,6 +12,7 @@ local function plain(value)
     if ns.IsSecret(value) then return nil end
     return value
 end
+Quests.Plain = plain
 
 ---------------------------------------------------------------------------
 -- Positions from the game

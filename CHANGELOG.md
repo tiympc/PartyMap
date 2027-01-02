@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.12
+
+- New: the box shows how much of a zone you have finished, such as "Zone quests: 62% done". In a dungeon it shows the dungeon instead. Point at it to see the numbers, also for the dungeons in the zone.
+
+## 0.1.11
+
+- Fixed: a player you had unticked could still be unticked in your next party if you left the old one soon after logging in or a `/reload`.
+
 ## 0.1.10
 
 - Everyone in your party is now ticked from the start. Click a name to hide that player's quests. In your next party, everyone is ticked again.

@@ -95,6 +95,14 @@ local function build(map)
         add(("time %.1f, you on map %s, %s, messages blocked by the game: %s"):format(GetTime(),
             text(ns.Try(C_Map.GetBestMapForUnit, "player")), ns.Quests.GetDungeon() and "in " .. ns.Quests.GetDungeon() or "not in a dungeon", lockdown and text(ns.Try(lockdown)) or "?"))
     end)
+    section("quests done", function()
+        for _, place in ipairs(ns.Progress.GetPlaces(map)) do
+            local open = {}
+            ns.Progress.Get(place.kind, place.id, open)
+            table.sort(open)
+            add(("%s %d: %d of %d done, still open: %s"):format(place.kind, place.id, place.done, place.total, table.concat(open, " ")))
+        end
+    end)
     -- Nearby: whether the game lists them under the player's quests, and whether it shows the character itself.
     section("party", function()
         for _, member in ipairs(ns.Sync.members) do

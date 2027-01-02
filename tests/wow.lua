@@ -169,7 +169,11 @@ function wow.NewClient(options)
         end
     end
     env.ChatFrameUtil = { InsertLink = function(link) client.inserted = link end }
-    env.GetInstanceInfo = function() return client.dungeon or "Azeroth", client.dungeon and "party" or "none" end
+    env.GetInstanceInfo = function() return client.dungeon or "Azeroth", client.dungeon and "party" or "none", 1, "", 5, 0, false, client.dungeonMap or 0, 5 end
+    -- A human warrior, unless the test says otherwise.
+    env.UnitFactionGroup = function() return client.faction or "Alliance", client.faction or "Alliance" end
+    env.UnitRace = function() if client.secret then return SECRET, SECRET, SECRET end return "Human", "Human", client.race or 1 end
+    env.UnitClass = function() if client.secret then return SECRET, SECRET, SECRET end return "Warrior", "WARRIOR", client.class or 1 end
     env.C_CVar = { GetCVar = function() return "1" end }
     env.BackdropTemplateMixin = {}
     client.frames = {}
@@ -233,9 +237,9 @@ function wow.NewClient(options)
     env.GetDifficultyColor = function(difficulty) return wow.difficultyColors[difficulty] end
     env.C_EncounterJournal = { GetDungeonEntrancesForMap = function(map)
         local list = {}
-        for i, name in ipairs(client.entrances and client.entrances[map] or {}) do list[i] = { name = name } end
+        for i, name in ipairs(client.entrances and client.entrances[map] or {}) do list[i] = type(name) == "table" and name or { name = name } end
         return list
-    end }
+    end, GetInstanceForGameMap = function(map) return ({ [90] = 231, [36] = 63 })[map] end }
     env.C_QuestLog = {
         GetNumQuestLogEntries = function() return #client.log end,
         GetInfo = function(i) return client.log[i] end,

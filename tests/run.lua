@@ -508,10 +508,107 @@ test("a slow login does not forget who was unticked, but a party that ended mean
     wow.Run(45); wow.SetParty(a, b); eq(row(a, "TheNos").check.shown, true, "alone after logging in, so this is a new party")
 end)
 
+test("leaving soon after a reload still ends the choice to hide someone", function()
+    for _, hasPartyMap in ipairs({ true, false }) do for _, stay in ipairs({ 0.5, 1, 5, 10, 20, 29, 31, 60 }) do
+        wow.Reset()
+        local a = client("Alex"); local b = hasPartyMap and client("TheNos") or wow.NewClient({ name = "TheNos" })
+        local function ticked() return row(a, "TheNos").check.shown end
+        wow.SetParty(a, b); wow.Run(8); eq(ticked(), true, "on joining")
+        local r = row(a, "TheNos"); r.scripts.OnClick(r, "LeftButton"); wow.Run(5)
+        a.frames = {}; a:Load(); wow.Run(stay); eq(ticked(), false, "after the reload")
+        wow.SetParty(a); wow.Run(10); wow.SetParty(a, b); eq(ticked(), true, "regrouped, left after " .. stay .. " s"); wow.Run(40); eq(ticked(), true)
+    end end
+end)
+
 test("choices from before 0.1.10 are dropped, so everyone is ticked", function()
     local a, b = client("Alex"), client("TheNos", { Quest(100, false, { 3, 8 }) })
     a.env.PartyMapDB = { shown = { Someone = true } }; a.frames = {}; a:Load()
     wow.SetParty(a, b); wow.Run(6); eq(a.ns.IsShown(a:Member("TheNos")), true); eq(a.env.PartyMapDB.shown, nil)
+end)
+
+-- Alex, a human warrior without a party, looks at a map. Gnomeregan (231 in the dungeon journal) is in Dun Morogh (1426).
+local function looker(change)
+    wow.Reset()
+    local a = wow.NewClient({ name = "Alex", log = {} })
+    a.map, a.completed, a.entrances = 1426, {}, { [1426] = { { name = "Gnomeregan", journalInstanceID = 231 }, { name = "Gnomeregan", journalInstanceID = 231 } } }
+    if change then change(a) end
+    a:Load(); wow.Run(3); a:OpenMap(); a.ns.Refresh()
+    return a, a.env.PartyMapPanel.progress
+end
+local function finish(a, kind, place, want)
+    local n = 0
+    for who, ids in pairs(a.ns.QuestData[kind][place]) do for id in (want > 1 or who == "2//") and ids:gmatch("%d+") or function() end do
+        if n < want and not a.completed[tonumber(id)] then a.completed[tonumber(id)] = true; n = n + 1 end
+    end end
+    a.ns.Refresh()
+end
+
+test("the box shows how much of the zone is done, also without a party", function()
+    local a, line = looker()
+    eq(line.shown, true); eq(line.text.text, "Zone quests: 0% done")
+    local done, total = a.ns.Progress.Get("zones", 1426); eq(done, 0); assert(total > 40 and total < 80, total)
+    finish(a, "zones", 1426, 1); eq(line.text.text, "Zone quests: 1% done", "one quest is never 0%")
+    finish(a, "zones", 1426, 999); eq(line.text.text, "Zone quests: 100% done")
+    a.map = 1; a.ns.Refresh(); eq(line.shown, false, "no quests known for this map")
+    a.map, a.here = 1414, 1426; a.ns.Refresh(); eq(line.text.text, "Zone quests: 100% done", "a continent: the player's zone")
+    local panel = a.env.PartyMapPanel; local high = panel.h
+    a.map, a.here = 1, 1; a.ns.Refresh(); eq(panel.h, high - 18, "no empty line"); a.map = 1426
+    a.env.PartyMapDB.collapsed = true; a.ns.Refresh(); eq(line.shown, false, "folded away")
+end)
+
+test("the percentage is 100 only when everything is done", function()
+    local P = looker().ns.Progress
+    eq(P.Percent(0, 45), 0); eq(P.Percent(1, 999), 1); eq(P.Percent(28, 45), 62); eq(P.Percent(998, 999), 99); eq(P.Percent(45, 45), 100)
+end)
+
+test("inside a dungeon the line is about the dungeon", function()
+    local a, line = looker(function(a) a.dungeon, a.dungeonMap = "Gnomeregan", 90 end)
+    eq(line.text.text, "Dungeon quests: 0% done"); local _, total = a.ns.Progress.Get("dungeons", 231); eq(total, 11)
+    a.completed[2922] = true; a.ns.Refresh(); eq(line.text.text, "Dungeon quests: 9% done")
+    a.dungeon, a.dungeonMap = "Somewhere new", 5555; a.ns.Refresh(); eq(line.text.text, "Zone quests: 0% done", "not in the list: the zone")
+    a.dungeon, a.dungeonMap = nil, nil; a.ns.Refresh(); eq(line.text.text, "Zone quests: 0% done")
+end)
+
+test("only quests for this side, race and class count, and only one of each either-or", function()
+    local function total(kind, place, change) return select(2, looker(change).ns.Progress.Get(kind, place)) end
+    eq(total("dungeons", 231), 11); eq(total("dungeons", 231, function(a) a.faction, a.race = "Horde", 2 end), 7)
+    local warrior = total("zones", 1432); eq(total("zones", 1432, function(a) a.race = 3 end), warrior + 2, "dwarf")
+    eq(total("zones", 1432, function(a) a.race, a.class = 3, 7 end), warrior + 7, "dwarf shaman")
+    -- 2841 is gone once 2842 is done.
+    local a = looker(function(a) a.faction, a.race = "Horde", 2 end); a.completed[2842] = true
+    local done, all = a.ns.Progress.Get("dungeons", 231); eq(done, 1); eq(all, 6)
+    a.completed[2841] = true; done, all = a.ns.Progress.Get("dungeons", 231); eq(done, 2); eq(all, 7)
+    -- One of a group is enough.
+    a = looker(); a.ns.QuestData.zones[77] = { ["//"] = "324 526 1" }; local P = a.ns.Progress
+    done, all = P.Get("zones", 77); eq(done, 0); eq(all, 2); a.completed[526] = true; done, all = P.Get("zones", 77); eq(done, 1); eq(all, 2)
+    a.completed[324] = true; done, all = P.Get("zones", 77); eq(done, 1); eq(all, 2)
+end)
+
+test("pointing at the line lists the zone and its dungeons", function()
+    local a, line = looker(); finish(a, "dungeons", 231, 0); a.completed[2922], a.completed[2924] = true, true
+    line.scripts.OnEnter(line); local text = table.concat(a.env.GameTooltip.lines, "\n")
+    assert(text:find("Dun Morogh: 0 of %d+") and text:find("Gnomeregan: 2 of 11", 1, true), text); eq(select(2, text:gsub("Gnomeregan", "")), 1)
+end)
+
+test("the report names the place and the quests still to do", function()
+    local a = looker(); finish(a, "dungeons", 231, 0); a.completed[2922] = true
+    a.env.SlashCmdList.PARTYMAP("report"); local report = a.env.PartyMapDB.report
+    assert(report:find("zones 1426: 0 of %d+ done, still open: %d+ ") and report:find("dungeons 231: 1 of 11 done, still open: 2904 2924 2926", 1, true), report)
+end)
+
+test("no line while the game hides who the player is, and it comes back", function()
+    local a, line = looker(function(a) a.secret = true end); eq(line.shown, false)
+    a.secret = nil; a.ns.Refresh(); eq(line.shown, true)
+end)
+
+test("the quest list is sound", function()
+    local data, seen, n = looker().ns.QuestData, {}, 0
+    for _, kind in ipairs({ "zones", "dungeons" }) do for place, groups in pairs(data[kind]) do for who, ids in pairs(groups) do
+        assert(who:match("^[12]?/[%d ]*/[%d ]*$"), who)
+        for id in ids:gmatch("%S+") do id = assert(tonumber(id)); assert(not seen[id], id .. " twice"); seen[id] = kind .. place; n = n + 1 end
+    end end end
+    assert(n > 3500, n)
+    for _, list in ipairs({ data.either, data.locked }) do for _, ids in ipairs(list) do for id in ids:gmatch("%S+") do assert(seen[tonumber(id)], id) end end end
 end)
 
 test("no note when everyone has PartyMap or the game limits chat", function()
@@ -1211,7 +1308,7 @@ test("report covers versions, party and game quest data, without names", functio
     a.ns.SetShown(a:Member("TheNos"), true); a:OpenMap()
     a.env.SlashCmdList.PARTYMAP("report"); wow.Run(3)
     local report = a.env.PartyMapDB.report
-    for _, part in ipairs({ "PartyMap 0.1.10", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
+    for _, part in ipairs({ "PartyMap 0.1.12", "Blue: synced, shown true, 2 quests", "102 active 1/5 @2 0.500 0.500", "questPOI: 1",
         "GetQuestsOnMap: 0 results", "TaskQuest.GetQuestsOnMap: function missing", "Blue member: synced" }) do
         assert(report:find(part, 1, true), part .. " not in\n" .. report)
     end

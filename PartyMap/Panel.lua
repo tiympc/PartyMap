@@ -348,6 +348,29 @@ local function updateShareButton(button, kind, label, quests, collapsed)
     return shown
 end
 
+-- One line: how much of the zone on the map, or of the dungeon the player is in, is finished.
+local function updateProgress(collapsed)
+    local place = not collapsed and ns.Progress.GetPlaces(WorldMapFrame:GetMapID())[1]
+    if place then
+        local percent = ns.Progress.Percent(place.done, place.total)
+        frame.progress.text:SetText(("%s quests: %d%% done"):format(place.kind == "zones" and "Zone" or "Dungeon", percent))
+    end
+    frame.progress:SetShown(place and true or false)
+    return place and true or false
+end
+
+local function onProgressEnter(line)
+    local places = ns.Progress.GetPlaces(WorldMapFrame:GetMapID())
+    if not places[1] then return end
+    GameTooltip:SetOwner(line, "ANCHOR_RIGHT")
+    GameTooltip:SetText("Quests done")
+    for _, place in ipairs(places) do
+        GameTooltip:AddLine(("%s: %d of %d"):format(place.name, place.done, place.total), 1, 1, 1)
+    end
+    GameTooltip:AddLine("Only one-time quests your character can do.", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
 local SUFFIX = { offline = "offline", missing = "no PartyMap", far = "too far away", waiting = "waiting", incompatible = "version" }
 
 function Panel.Update()
@@ -381,6 +404,10 @@ function Panel.Update()
     local alone = not collapsed and others == 0
     frame.alone:SetShown(alone)
     frame.share:SetShown(not collapsed and someoneNeedsInvite())
+    local progress = updateProgress(collapsed)
+    local rowsShown = alone and 1 or count
+    frame.progress:SetPoint("TOPLEFT", 0, -HEADER - rowsShown * ROW)
+    frame.progress:SetPoint("TOPRIGHT", 0, -HEADER - rowsShown * ROW)
     local quests = questsToShare()
     local zone = updateShareButton(frame.zone, "zone", "Share zone quests (%d)", quests.zone, collapsed)
     local dungeon = updateShareButton(frame.dungeon, "dungeon", "Share dungeon quests (%d)", quests.dungeon, collapsed)
@@ -388,7 +415,7 @@ function Panel.Update()
     frame.dungeon:ClearAllPoints()
     frame.dungeon:SetPoint("BOTTOM", 0, BOTTOM + (zone and FOOTER or 0))
     local buttons = (zone and 1 or 0) + (dungeon and 1 or 0)
-    frame:SetHeight(HEADER + (alone and 1 or count) * ROW + buttons * FOOTER + (collapsed and 0 or BOTTOM))
+    frame:SetHeight(HEADER + (rowsShown + (progress and 1 or 0)) * ROW + buttons * FOOTER + (collapsed and 0 or BOTTOM))
 end
 
 function Panel.Create()
@@ -440,6 +467,14 @@ function Panel.Create()
         button:SetScript("OnClick", ns.Guard(function() Panel.ShareQuests(kind) end))
         frame[kind] = button
     end
+
+    frame.progress = CreateFrame("Frame", nil, frame)
+    frame.progress:SetHeight(ROW)
+    frame.progress:EnableMouse(true)
+    frame.progress.text = frame.progress:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    frame.progress.text:SetPoint("LEFT", 8, 0)
+    frame.progress:SetScript("OnEnter", ns.Guard(onProgressEnter))
+    frame.progress:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     frame.alone = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.alone:SetPoint("TOPLEFT", 8, -HEADER - 3)

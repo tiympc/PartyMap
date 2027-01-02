@@ -16,22 +16,25 @@ The CurseForge app offers only files of type **Release** by default. Choose Beta
 
 ## Description
 
-Stop asking your party which quests they're on or checking your quest log to see which quests you share.
+See your party's shared quests and progress at a glance, directly on your world map. No need to check quests one by one in your quest log.
 
-* See the quests you share with your party, and everyone's progress, directly on your world map. It works even if they don't have PartyMap.
-* Invite others to discover quests you're missing. Use the Share Addon button, and once they have PartyMap, you'll see all of their quests.
-* Bonus: Share all eligible quests in a zone/dungeon with your entire party in one click, even if they don't have PartyMap.
+If your party members have PartyMap, you'll see all their quests. If they don't, you'll still see the quests you share with them when they're nearby.
 
-Just install the addon, open your map and tick the party members whose quests you want to see.
+See how much of a zone or dungeon you've finished, and how far along your party members with PartyMap are.
 
-Requires: WoW Forever 1.60.1.
+**Bonus:** Share all eligible quests in a zone or dungeon with your entire party in one click, even if they don't have PartyMap.
+
+**Requires:** WoW Forever 1.60.1.
 
 To report an issue, type `/partymap report`.
 
-## Screenshots still needed
+Found a bug, have a suggestion, or noticed something incorrect? Leave a comment on this project. Diagnostic reports from `/partymap report` are especially helpful.
 
-1. The map with a party member's markers and the panel.
-2. The tooltip of a shared quest with both players' progress.
-3. The quest details after a click.
+## Gallery
 
-Hide or crop other players' names and chat first, unless they agree to be shown.
+1. `docs/screenshots/party-quests.png` (main image)
+   - **See your party's quests and zone progress**
+   - See which quests each party member has, and how much of the zone you've finished.
+2. `docs/screenshots/share-quests.png`
+   - **Share quests in one click**
+   - Send your zone or dungeon quests to your whole party. They don't need PartyMap.

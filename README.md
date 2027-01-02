@@ -16,6 +16,16 @@ See how much of a zone or dungeon you've finished, and how far along your party 
 
 To report an issue, type `/partymap report`.
 
+Found a bug, have a suggestion, or noticed something incorrect? [Open an issue](https://github.com/tiympc/PartyMap/issues) or leave a comment on [CurseForge](https://www.curseforge.com/wow/addons/partymap). Diagnostic reports from `/partymap report` are especially helpful.
+
+![See which quests each party member has, and how much of the zone you've finished.](https://raw.githubusercontent.com/tiympc/PartyMap/main/docs/screenshots/party-quests.png)
+
+*See which quests each party member has, and how much of the zone you've finished.*
+
+![Send your zone or dungeon quests to your whole party. They don't need PartyMap.](https://raw.githubusercontent.com/tiympc/PartyMap/main/docs/screenshots/share-quests.png)
+
+*Send your zone or dungeon quests to your whole party. They don't need PartyMap.*
+
 ## Install
 
 You can use PartyMap alone. Party members who install it too share all of their quests with you. Installing the same version is best.

@@ -8,6 +8,7 @@ Stop asking your party which quests they're on or checking your quest log to see
 
 * See the quests you share with your party, and everyone's progress, directly on your world map. It works even if they don't have PartyMap, as long as they're nearby.
 * Invite others to discover quests you're missing. Use the Share Addon button, and once they have PartyMap, you'll see all of their quests.
+* See how much of a zone or dungeon you've finished, and how far along your party members with PartyMap are.
 * Bonus: Share all eligible quests in a zone/dungeon with your entire party in one click, even if they don't have PartyMap.
 
 Just install the addon and open your map. Untick anyone whose quests you don't want to see.
